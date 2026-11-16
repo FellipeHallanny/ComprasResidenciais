@@ -112,6 +112,7 @@ type PurchaseService interface {
 	ProcessReceiptFile(ctx context.Context, fileBytes []byte, mimeType string) (*domain.Purchase, error)
 	ProcessFiscalKey(ctx context.Context, key string) (*domain.Purchase, error)
 	ConfirmPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
+	UpdatePurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	CreateManualPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	GetPurchase(ctx context.Context, id uuid.UUID) (*domain.Purchase, error)
 	ListPurchases(ctx context.Context, limit, offset int) ([]domain.Purchase, error)

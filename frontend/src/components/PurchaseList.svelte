@@ -9,9 +9,12 @@
     CheckCircle2,
     Clock,
     X,
-    Eye
+    Eye,
+    Edit3,
+    ShieldCheck
   } from '@lucide/svelte';
   import { api } from '../lib/api';
+  import { auth } from '../lib/auth.svelte';
 
   interface Props {
     purchases: Purchase[];
@@ -19,9 +22,10 @@
     users: User[];
     loading: boolean;
     onrefresh: () => void;
+    oneditpurchase?: (purchase: Purchase) => void;
   }
 
-  let { purchases, stores, users, loading, onrefresh }: Props = $props();
+  let { purchases, stores, users, loading, onrefresh, oneditpurchase }: Props = $props();
 
   const purchaseList = $derived(purchases ?? []);
   const storeList = $derived(stores ?? []);
@@ -69,16 +73,45 @@
       loadingDetails = false;
     }
   }
+
+  async function triggerEdit(p: Purchase) {
+    if (!auth.isAdmin) return;
+    if (selectedPurchase) {
+      selectedPurchase = null;
+    }
+    if (!p.items || p.items.length === 0) {
+      loadingDetails = true;
+      try {
+        const full = await api.getPurchase(p.id);
+        oneditpurchase?.(full);
+      } catch (err) {
+        console.error('Falha ao carregar compra completa para edição:', err);
+        oneditpurchase?.(p);
+      } finally {
+        loadingDetails = false;
+      }
+    } else {
+      oneditpurchase?.(p);
+    }
+  }
 </script>
 
 <div class="space-y-6">
   <!-- Controls bar -->
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#0e131f] border border-[#1b2234] p-4 sm:p-5 rounded-xl">
     <div>
-      <h2 class="text-base sm:text-lg font-semibold text-white flex items-center gap-2">
-        <ReceiptText class="w-4 h-4 text-emerald-400" aria-hidden="true" />
-        Histórico Geral de Compras
-      </h2>
+      <div class="flex items-center gap-2">
+        <h2 class="text-base sm:text-lg font-semibold text-white flex items-center gap-2">
+          <ReceiptText class="w-4 h-4 text-emerald-400" aria-hidden="true" />
+          Histórico Geral de Compras
+        </h2>
+        {#if auth.isAdmin}
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20" title="Como Administrador, você possui permissão para editar notas fiscais salvas">
+            <ShieldCheck class="w-3 h-3 text-amber-400" aria-hidden="true" />
+            Edição Liberada
+          </span>
+        {/if}
+      </div>
       <p class="text-xs text-slate-400 mt-0.5">
         Notas fiscais, cupons e compras manuais registradas na residência
       </p>
@@ -134,7 +167,7 @@
               <th class="px-5 py-3">Origem</th>
               <th class="px-5 py-3">Status</th>
               <th class="px-5 py-3 text-right">Valor Total</th>
-              <th class="px-5 py-3 text-center">Itens</th>
+              <th class="px-5 py-3 text-center">Ações</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[#182030]">
@@ -181,14 +214,26 @@
                   {formatBRL(p.total_amount)}
                 </td>
                 <td class="px-5 py-3.5 text-center whitespace-nowrap">
-                  <button
-                    onclick={() => openDetails(p)}
-                    class="p-1.5 rounded-md bg-[#182030] hover:bg-emerald-500/10 text-slate-300 hover:text-emerald-400 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
-                    title="Ver itens da compra"
-                    aria-label="Ver itens da compra de {formatDate(p.purchased_at)}"
-                  >
-                    <Eye class="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                  <div class="inline-flex items-center justify-center gap-1.5">
+                    <button
+                      onclick={() => openDetails(p)}
+                      class="p-1.5 rounded-md bg-[#182030] hover:bg-emerald-500/10 text-slate-300 hover:text-emerald-400 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
+                      title="Ver itens da compra"
+                      aria-label="Ver itens da compra de {formatDate(p.purchased_at)}"
+                    >
+                      <Eye class="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    {#if auth.isAdmin}
+                      <button
+                        onclick={() => triggerEdit(p)}
+                        class="p-1.5 rounded-md bg-[#182030] hover:bg-amber-500/15 text-slate-300 hover:text-amber-400 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                        title="Editar compra (Apenas Administrador)"
+                        aria-label="Editar compra de {formatDate(p.purchased_at)}"
+                      >
+                        <Edit3 class="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    {/if}
+                  </div>
                 </td>
               </tr>
             {/each}
@@ -260,9 +305,25 @@
           <p class="text-xs text-slate-400 text-center py-6">Nenhum item discriminado nesta compra.</p>
         {/if}
 
-        <div class="mt-4 pt-4 border-t border-[#1b2234] flex justify-between items-center">
-          <span class="text-xs text-slate-400 font-medium">Total da compra:</span>
-          <span class="text-lg font-bold text-white font-mono tabular-nums">{formatBRL(selectedPurchase.total_amount)}</span>
+        <div class="mt-4 pt-4 border-t border-[#1b2234] flex flex-wrap justify-between items-center gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-400 font-medium">Total da compra:</span>
+            <span class="text-lg font-bold text-white font-mono tabular-nums">{formatBRL(selectedPurchase.total_amount)}</span>
+          </div>
+          {#if auth.isAdmin}
+            <button
+              onclick={() => {
+                if (selectedPurchase) {
+                  triggerEdit(selectedPurchase);
+                }
+              }}
+              class="px-3.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+              title="Editar compra e corrigir valores dos itens (Administrador)"
+            >
+              <Edit3 class="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Editar Compra</span>
+            </button>
+          {/if}
         </div>
       </div>
     </div>

@@ -29,8 +29,9 @@
   // Active view tab
   let activeTab = $state<'dashboard' | 'purchases' | 'shopping-list' | 'household' | 'stores'>('dashboard');
 
-  // Modal open state
+  // Modal open & editing state
   let isPurchaseModalOpen = $state(false);
+  let editingPurchase = $state<Purchase | null>(null);
   let globalNotification = $state<string | null>(null);
 
   // Data states
@@ -108,10 +109,14 @@
     }
   }
 
-  // When purchase is created or confirmed successfully
+  // When purchase is created, confirmed, or updated successfully
   function handlePurchaseSuccess(purchase: Purchase) {
+    const wasEditing = !!editingPurchase;
     isPurchaseModalOpen = false;
-    globalNotification = `Compra no valor de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(purchase.total_amount)} registrada e confirmada com sucesso!`;
+    editingPurchase = null;
+    globalNotification = wasEditing
+      ? `Compra no valor de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(purchase.total_amount)} atualizada com sucesso pelo administrador!`
+      : `Compra no valor de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(purchase.total_amount)} registrada e confirmada com sucesso!`;
     refreshPurchases();
     refreshStores();
     if (selectedProduct) {
@@ -120,6 +125,16 @@
     setTimeout(() => {
       globalNotification = null;
     }, 6000);
+  }
+
+  // Handle opening edit mode for a purchase (Exclusive to ADMIN)
+  function handleEditPurchase(p: Purchase) {
+    if (!auth.isAdmin) {
+      alert('Acesso restrito: apenas administradores da residência têm permissão para editar notas fiscais registradas.');
+      return;
+    }
+    editingPurchase = p;
+    isPurchaseModalOpen = true;
   }
 
   // Reset database (Only Admin)
@@ -195,7 +210,10 @@
     <Header
       {activeTab}
       onselectTab={(t) => (activeTab = t)}
-      onopenPurchaseModal={() => (isPurchaseModalOpen = true)}
+      onopenPurchaseModal={() => {
+        editingPurchase = null;
+        isPurchaseModalOpen = true;
+      }}
       onresetDatabase={handleResetDatabase}
     />
 
@@ -289,6 +307,7 @@
           {users}
           loading={loadingPurchases}
           onrefresh={refreshPurchases}
+          oneditpurchase={handleEditPurchase}
         />
 
       {:else if activeTab === 'shopping-list'}
@@ -315,12 +334,16 @@
       {/if}
     </main>
 
-    <!-- Purchase Modal (Upload, SEFAZ, Manual e Conferência) -->
+    <!-- Purchase Modal (Upload, SEFAZ, Manual, Conferência e Edição) -->
     {#if isPurchaseModalOpen}
       <PurchaseModal
         {users}
         {stores}
-        onclose={() => (isPurchaseModalOpen = false)}
+        initialPurchase={editingPurchase}
+        onclose={() => {
+          isPurchaseModalOpen = false;
+          editingPurchase = null;
+        }}
         onsuccess={handlePurchaseSuccess}
       />
     {/if}

@@ -200,6 +200,15 @@ export const api = {
     return handleResponse<Purchase>(res);
   },
 
+  updatePurchase: async (id: string, purchase: Partial<Purchase>): Promise<Purchase> => {
+    const res = await authFetch(`${API_BASE}/purchases/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(purchase),
+    });
+    return handleResponse<Purchase>(res);
+  },
+
   // Analytics & Catalog
   searchProducts: async (query: string): Promise<CanonicalProduct[]> => {
     const res = await authFetch(`${API_BASE}/analytics/search-products?q=${encodeURIComponent(query)}`);

@@ -153,6 +153,7 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			// Compras
 			protected.GET("/purchases", h.listPurchases)
 			protected.GET("/purchases/:id", h.getPurchase)
+			protected.PUT("/purchases/:id", RequireAdminMiddleware(), h.updatePurchase)
 			protected.POST("/purchases/upload", RateLimitMiddleware(uploadLimiter, "upload"), h.uploadReceipt)
 			protected.POST("/purchases/sefaz", h.processFiscalKey)
 			protected.POST("/purchases/manual", h.createManualPurchase)
@@ -748,6 +749,50 @@ func (h *HTTPHandler) confirmPurchase(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, confirmed)
+}
+
+// @Summary      Editar compra registrada (Apenas Administrador)
+// @Description  Permite que um administrador edite itens, valores, data ou estabelecimento de uma compra já salva, recalculando automaticamente o valor total da nota e os preços unitários normalizados
+// @Tags         Purchases
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id        path      string           true  "ID da compra (UUID)"
+// @Param        purchase  body      domain.Purchase  true  "Dados revisados da compra"
+// @Success      200       {object}  domain.Purchase
+// @Failure      400       {object}  ErrorResponse  "Dados inválidos"
+// @Failure      403       {object}  ErrorResponse  "Acesso negado: operação exclusiva para administradores"
+// @Failure      404       {object}  ErrorResponse  "Compra não encontrada"
+// @Failure      500       {object}  ErrorResponse
+// @Router       /purchases/{id} [put]
+func (h *HTTPHandler) updatePurchase(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "formato de id de compra inválido"})
+		return
+	}
+
+	var purchase domain.Purchase
+	if err := c.ShouldBindJSON(&purchase); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	purchase.ID = id
+
+	updated, err := h.purchaseService.UpdatePurchase(c.Request.Context(), &purchase)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || strings.Contains(err.Error(), "não encontrada") || strings.Contains(err.Error(), "not found") {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		observability.ErrorsTotal.WithLabelValues("purchase").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao editar compra", slog.String("purchase_id", idStr), slog.Any("error", err))
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, updated)
 }
 
 // @Summary      Cadastrar compra manual

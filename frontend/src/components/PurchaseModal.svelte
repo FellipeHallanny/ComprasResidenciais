@@ -18,7 +18,8 @@
     QrCode,
     CheckCircle2,
     Building2,
-    MapPin
+    MapPin,
+    ShieldCheck
   } from '@lucide/svelte';
   import type { User, Store as StoreType, Purchase, PurchaseItem, CanonicalProduct } from '../types';
   import { api } from '../lib/api';
@@ -33,14 +34,16 @@
   interface Props {
     users: User[];
     stores: StoreType[];
+    initialPurchase?: Purchase | null;
     onclose: () => void;
     onsuccess: (purchase: Purchase) => void;
   }
 
-  let { users, stores, onclose, onsuccess }: Props = $props();
+  let { users, stores, initialPurchase = null, onclose, onsuccess }: Props = $props();
 
   const userList = $derived(users ?? []);
   const storeList = $derived(stores ?? []);
+  const isEditMode = $derived(!!initialPurchase);
 
   type TabMode = 'upload' | 'sefaz' | 'manual';
   let activeTab = $state<TabMode>('upload');
@@ -76,6 +79,22 @@
       total_price: 0,
     }
   ]);
+
+  // Reage à alteração de initialPurchase (quando aberto para edição)
+  $effect(() => {
+    if (initialPurchase) {
+      step = 'review';
+      selectedUserId = initialPurchase.user_id || '';
+      selectedStoreId = initialPurchase.store_id || '';
+      if (initialPurchase.purchased_at) {
+        purchaseDate = new Date(initialPurchase.purchased_at).toISOString().split('T')[0];
+      }
+      fiscalKey = initialPurchase.fiscal_key || '';
+      if (initialPurchase.items && initialPurchase.items.length > 0) {
+        editableItems = initialPurchase.items.map(it => ({ ...it }));
+      }
+    }
+  });
 
   const units = ['kg', 'g', 'L', 'ml', 'un'];
 
@@ -319,7 +338,7 @@
     }
   }
 
-  // Final Confirmation
+  // Final Confirmation / Update
   async function handleConfirmAndSave() {
     if (!selectedUserId) {
       errorMessage = 'Selecione o morador comprador (obrigatório).';
@@ -336,7 +355,7 @@
         errorMessage = 'Todos os itens precisam de uma descrição válida.';
         return;
       }
-      if (it.total_price <= 0) {
+      if (it.total_price < 0) {
         errorMessage = `Preço inválido para o item "${it.raw_description}".`;
         return;
       }
@@ -358,7 +377,20 @@
         finalStoreId = newStore.id;
       }
 
-      if (draftPurchase?.id) {
+      if (initialPurchase?.id) {
+        // Modo Edição (Exclusivo Administrador)
+        const payload: Partial<Purchase> = {
+          user_id: selectedUserId,
+          store_id: finalStoreId || initialPurchase.store_id,
+          purchased_at: new Date(purchaseDate).toISOString(),
+          total_amount: reviewTotal,
+          items: editableItems,
+          fiscal_key: cleanKey || initialPurchase.fiscal_key,
+        };
+        const updated = await api.updatePurchase(initialPurchase.id, payload);
+        onsuccess(updated);
+      } else if (draftPurchase?.id) {
+        // Confirmação de Rascunho existente
         const payload: Partial<Purchase> = {
           user_id: selectedUserId,
           store_id: finalStoreId || draftPurchase.store_id,
@@ -370,6 +402,7 @@
         const confirmed = await api.confirmPurchase(draftPurchase.id, payload);
         onsuccess(confirmed);
       } else {
+        // Nova compra manual
         const payload: Partial<Purchase> = {
           user_id: selectedUserId,
           store_id: finalStoreId,
@@ -382,7 +415,7 @@
         onsuccess(created);
       }
     } catch (err: any) {
-      errorMessage = err.message || 'Falha ao confirmar compra.';
+      errorMessage = err.message || 'Falha ao salvar compra.';
     } finally {
       isSubmitting = false;
     }
@@ -401,19 +434,31 @@
     <!-- Modal Header -->
     <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
       <div class="flex items-center gap-3">
-        <div class="h-9 w-9 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center border border-emerald-500/20">
-          {#if step === 'review'}
+        <div class="h-9 w-9 rounded-xl {isEditMode ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'} flex items-center justify-center border">
+          {#if isEditMode}
+            <Edit3 class="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
+          {:else if step === 'review'}
             <Check class="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
           {:else}
             <FileText class="w-5 h-5" aria-hidden="true" />
           {/if}
         </div>
         <div>
-          <h2 id="purchase-modal-title" class="text-lg font-bold text-white text-pretty">
-            {step === 'review' ? 'Conferência do Rascunho de Compra' : 'Registrar Nova Compra'}
-          </h2>
+          <div class="flex items-center gap-2">
+            <h2 id="purchase-modal-title" class="text-lg font-bold text-white text-pretty">
+              {isEditMode ? 'Editar Compra / Nota Fiscal' : (step === 'review' ? 'Conferência do Rascunho de Compra' : 'Registrar Nova Compra')}
+            </h2>
+            {#if isEditMode}
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                <ShieldCheck class="w-3 h-3 text-amber-400" aria-hidden="true" />
+                Apenas Admin
+              </span>
+            {/if}
+          </div>
           <p class="text-xs text-slate-400">
-            {step === 'review' ? 'Revise os itens extraídos e vincule o morador antes de salvar' : 'Selecione o método de captura da nota fiscal'}
+            {isEditMode
+              ? 'Ajuste valores, quantidades ou itens. O valor total da nota e os preços unitários normalizados serão recalculados automaticamente.'
+              : (step === 'review' ? 'Revise os itens extraídos e vincule o morador antes de salvar' : 'Selecione o método de captura da nota fiscal')}
           </p>
         </div>
       </div>
@@ -577,7 +622,6 @@
                 <div>
                   <h4 class="text-sm font-bold text-white flex items-center gap-2">
                     <span>Leitor de QR Code de Cupom</span>
-                    
                   </h4>
                   <p class="text-xs text-slate-400 mt-0.5">
                     Aponte a câmera do celular para o QR Code impresso no cupom da SEFAZ para preencher tudo em 1 segundo.
@@ -740,7 +784,7 @@
         {/if}
 
       {:else}
-        <!-- Step 2: Tela de Conferência do Rascunho (Draft Review) -->
+        <!-- Step 2: Tela de Conferência do Rascunho ou Edição de Compra -->
         <div class="space-y-5">
           <!-- Metadata Bar -->
           <div class="p-4 rounded-2xl bg-slate-950 border border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -819,121 +863,80 @@
                     <th class="px-3 py-2.5 w-16">Qtd</th>
                     <th class="px-3 py-2.5 w-24">Emb. (Tam)</th>
                     <th class="px-3 py-2.5 w-20">Unidade</th>
-                    <th class="px-3 py-2.5 w-28 text-right">Preço Total</th>
-                    <th class="px-3 py-2.5 w-28 text-right text-emerald-400">Normalizado</th>
-                    <th class="px-2 py-2.5 w-8"></th>
+                    <th class="px-3 py-2.5 w-28 text-right">Preço Total (R$)</th>
+                    <th class="px-3 py-2.5 w-28 text-right">Preço Normalizado</th>
+                    <th class="px-2 py-2.5 w-10 text-center"></th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-800/60 bg-slate-900/50">
+                <tbody class="divide-y divide-slate-800">
                   {#each editableItems as item, idx}
                     {@const norm = calcNormalized(item)}
-                    {@const openUpwards = idx > 1 && idx >= editableItems.length - 2}
-                    <tr class="hover:bg-slate-800/30">
-                      <td class="px-3 py-2 item-search-container relative">
-                        <div class="relative flex items-center">
+                    <tr class="hover:bg-slate-900/50">
+                      <!-- Descrição com Autocomplete Semântico pgvector -->
+                      <td class="px-3 py-2 relative item-search-container">
+                        <div class="flex items-center gap-1.5">
                           <input
                             type="text"
-                            autocomplete="off"
-                            aria-label="Descrição do Item {idx + 1}"
                             bind:value={item.raw_description}
                             oninput={(e) => handleItemDescriptionInput(idx, (e.target as HTMLInputElement).value)}
-                            onfocus={() => {
-                              if (item.raw_description.trim().length >= 2 || searchResults.length > 0) {
-                                activeSearchIndex = idx;
-                              }
-                            }}
-                            placeholder="Nome / Descrição da nota"
-                            class="w-full pl-2 pr-7 py-1.5 bg-slate-950 border {item.canonical_product_id ? 'border-emerald-500/60 ring-1 ring-emerald-500/30' : 'border-slate-700'} rounded text-slate-100 text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500"
+                            placeholder="Nome / Descrição do item…"
+                            autocomplete="off"
+                            aria-label="Descrição do item {idx + 1}"
+                            class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-100 text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500"
                           />
                           <button
                             type="button"
                             onclick={() => triggerItemSearch(idx)}
-                            class="absolute right-1 text-slate-400 hover:text-emerald-400 p-1 rounded transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
-                            title="Buscar produto no catálogo"
-                            aria-label="Buscar produto"
+                            class="p-1 rounded bg-slate-900 border border-slate-700 hover:bg-slate-800 text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer shrink-0"
+                            title="Buscar produto canônico similar"
+                            aria-label="Buscar produto canônico para item {idx + 1}"
                           >
-                            <Search class="w-3.5 h-3.5 {isSearchingProduct && activeSearchIndex === idx ? 'animate-spin text-emerald-400' : (item.canonical_product_id ? 'text-emerald-400' : '')}" aria-hidden="true" />
+                            <Search class="w-3 h-3" aria-hidden="true" />
                           </button>
                         </div>
 
+                        <!-- Badge de Produto Canônico Vinculado -->
                         {#if item.canonical_product_id}
-                          <div class="flex items-center gap-1 mt-1 text-[10px] text-emerald-400">
-                            <CheckCircle2 class="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                            <span class="truncate">Vinculado ao catálogo</span>
-                            <button
-                              type="button"
-                              onclick={() => { item.canonical_product_id = undefined; }}
-                              class="text-slate-500 hover:text-rose-400 ml-0.5 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-rose-400 rounded"
-                              title="Desvincular produto canônico"
-                              aria-label="Desvincular produto canônico"
-                            >
-                              &times;
-                            </button>
+                          <div class="mt-1 flex items-center gap-1 text-[10px] text-emerald-400">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            <span>Vinculado ao catálogo</span>
                           </div>
                         {/if}
 
-                        <!-- Autocomplete Dropdown -->
+                        <!-- Dropdown de Sugestões Semânticas -->
                         {#if activeSearchIndex === idx}
-                          <div
-                            role="listbox"
-                            aria-label="Sugestões pgvector"
-                            class="absolute z-50 left-3 {openUpwards ? 'bottom-full mb-1' : 'top-full mt-1'} w-72 sm:w-80 bg-slate-900 border border-emerald-500/50 rounded-xl shadow-2xl overflow-hidden"
-                          >
-                            <div class="p-2 bg-slate-950 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
-                              <span class="flex items-center gap-1.5 text-emerald-400 font-semibold">
-                                <Search class="w-3 h-3" aria-hidden="true" /> Catálogo de Produtos
+                          <div class="absolute left-3 right-3 top-full mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 max-h-48 overflow-y-auto">
+                            <div class="p-2 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
+                              <span class="font-semibold flex items-center gap-1">
+                                <Search class="w-3 h-3 text-emerald-400" /> Produtos Semelhantes
                               </span>
-                              <button
-                                type="button"
-                                onclick={() => { activeSearchIndex = null; }}
-                                class="text-slate-500 hover:text-slate-300 cursor-pointer p-1 rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
-                                title="Fechar sugestões"
-                                aria-label="Fechar sugestões"
-                              >
-                                <X class="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-
-                            <div class="max-h-52 overflow-y-auto divide-y divide-slate-800/60" aria-live="polite">
                               {#if isSearchingProduct}
-                                <div class="p-4 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-                                  <div class="w-3.5 h-3.5 border-2 border-emerald-500/30 border-t-emerald-400 rounded-full animate-spin" aria-hidden="true"></div>
-                                  <span>Buscando no catálogo…</span>
-                                </div>
-                              {:else if searchResults.length === 0}
-                                <div class="p-3 text-center text-xs text-slate-400">
-                                  <span>Nenhum produto similar encontrado.</span>
-                                  <p class="text-[10px] text-slate-500 mt-0.5">Um novo produto será registrado ao salvar.</p>
-                                </div>
-                              {:else}
-                                {#each searchResults as product}
-                                  <button
-                                    type="button"
-                                    role="option"
-                                    aria-selected={item.canonical_product_id === product.id}
-                                    onclick={() => selectProductForIndex(idx, product)}
-                                    class="w-full text-left px-3 py-2 hover:bg-slate-800/80 transition-colors flex items-center justify-between group cursor-pointer focus:outline-none focus-visible:bg-slate-800"
-                                  >
-                                    <div class="min-w-0 pr-2">
-                                      <div class="font-medium text-slate-200 group-hover:text-emerald-400 transition-colors truncate">
-                                        {product.name}
-                                      </div>
-                                      <div class="text-[10px] text-slate-500 flex items-center gap-1.5 mt-0.5">
-                                        <span class="truncate">{product.category || 'Geral'}</span>
-                                        <span>•</span>
-                                        <span class="text-slate-400">Base: <strong class="text-slate-300 font-mono">{product.base_unit}</strong></span>
-                                      </div>
-                                    </div>
-                                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-800 group-hover:bg-emerald-500/20 group-hover:text-emerald-300 text-slate-400 shrink-0">
-                                      Usar
-                                    </span>
-                                  </button>
-                                {/each}
+                                <span class="animate-pulse text-emerald-400">Buscando…</span>
                               {/if}
                             </div>
+                            {#if searchResults.length === 0 && !isSearchingProduct}
+                              <div class="p-3 text-center text-slate-500 text-[11px]">
+                                Nenhum produto canônico semelhante. Um novo será categorizado automaticamente.
+                              </div>
+                            {:else}
+                              {#each searchResults as prod}
+                                <button
+                                  type="button"
+                                  onclick={() => selectProductForIndex(idx, prod)}
+                                  class="w-full text-left px-3 py-2 hover:bg-emerald-500/10 border-b border-slate-800/50 last:border-b-0 flex items-center justify-between cursor-pointer transition-colors"
+                                >
+                                  <div>
+                                    <div class="text-xs font-semibold text-slate-200">{prod.name}</div>
+                                    <div class="text-[10px] text-slate-500">{prod.category} • Unidade base: {prod.base_unit}</div>
+                                  </div>
+                                  <span class="text-[10px] text-emerald-400 font-medium">Selecionar</span>
+                                </button>
+                              {/each}
+                            {/if}
                           </div>
                         {/if}
                       </td>
+
                       <td class="px-3 py-2">
                         <input
                           type="number"
@@ -1010,24 +1013,36 @@
             </div>
 
             <div class="flex items-center gap-3">
-              <button
-                onclick={() => { step = 'input'; }}
-                class="px-4 py-2.5 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-              >
-                Voltar
-              </button>
+              {#if isEditMode}
+                <button
+                  type="button"
+                  onclick={onclose}
+                  class="px-4 py-2.5 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                >
+                  Cancelar
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  onclick={() => { step = 'input'; }}
+                  class="px-4 py-2.5 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                >
+                  Voltar
+                </button>
+              {/if}
 
               <button
+                type="button"
                 onclick={handleConfirmAndSave}
                 disabled={isSubmitting || !selectedUserId}
-                class="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 transition-colors flex items-center gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                class="px-6 py-2.5 rounded-xl {isEditMode ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'} disabled:opacity-50 font-bold text-sm shadow-lg transition-colors flex items-center gap-2 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
                 {#if isSubmitting}
                   <div class="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
-                  <span>Salvando compra…</span>
+                  <span>{isEditMode ? 'Salvando alterações…' : 'Salvando compra…'}</span>
                 {:else}
                   <Check class="w-4 h-4 stroke-[3]" aria-hidden="true" />
-                  <span>Confirmar e Salvar Compra</span>
+                  <span>{isEditMode ? 'Salvar Alterações da Compra' : 'Confirmar e Salvar Compra'}</span>
                 {/if}
               </button>
             </div>

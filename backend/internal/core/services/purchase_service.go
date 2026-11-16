@@ -178,6 +178,90 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 	return purchase, nil
 }
 
+// UpdatePurchase atualiza uma compra existente (valores de itens, quantidades, loja, morador, data)
+// e recalcula automaticamente o valor total da nota e preços unitários normalizados.
+func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error) {
+	if purchase.ID == uuid.Nil {
+		return nil, errors.New("id da compra é obrigatório")
+	}
+
+	existing, err := s.purchaseRepo.GetPurchaseByID(ctx, purchase.ID)
+	if err != nil {
+		return nil, fmt.Errorf("compra não encontrada: %w", err)
+	}
+
+	if purchase.UserID == uuid.Nil {
+		purchase.UserID = existing.UserID
+	} else {
+		if _, err := s.userRepo.GetByID(ctx, purchase.UserID); err != nil {
+			return nil, fmt.Errorf("morador inválido: %w", err)
+		}
+	}
+
+	if purchase.StoreID == uuid.Nil {
+		purchase.StoreID = existing.StoreID
+	} else {
+		if _, err := s.storeRepo.GetByID(ctx, purchase.StoreID); err != nil {
+			return nil, fmt.Errorf("estabelecimento inválido: %w", err)
+		}
+	}
+
+	if purchase.PurchasedAt.IsZero() {
+		purchase.PurchasedAt = existing.PurchasedAt
+	}
+
+	if purchase.Status == "" {
+		purchase.Status = existing.Status
+	}
+
+	if purchase.Origin == "" {
+		purchase.Origin = existing.Origin
+	}
+
+	if purchase.FiscalKey == "" {
+		purchase.FiscalKey = existing.FiscalKey
+	}
+
+	if purchase.CreatedAt.IsZero() {
+		purchase.CreatedAt = existing.CreatedAt
+	}
+
+	if len(purchase.Items) == 0 {
+		return nil, errors.New("a compra precisa conter pelo menos um item")
+	}
+
+	var total float64
+	for i := range purchase.Items {
+		item := &purchase.Items[i]
+		if item.ID == uuid.Nil {
+			item.ID = uuid.New()
+		}
+		item.PurchaseID = purchase.ID
+		if item.CreatedAt.IsZero() {
+			item.CreatedAt = time.Now()
+		}
+		item.UpdatedAt = time.Now()
+
+		if err := item.NormalizeUnits(); err != nil {
+			return nil, fmt.Errorf("erro ao normalizar item '%s': %w", item.RawDescription, err)
+		}
+		total += item.TotalPrice
+	}
+
+	// Resolução concorrente e deduplicada para itens novos ou modificados
+	s.resolveItemsCanonicalProducts(ctx, purchase.Items)
+
+	// Recalcula o valor total da nota a partir dos itens corrigidos
+	purchase.TotalAmount = total
+	purchase.UpdatedAt = time.Now()
+
+	if err := s.purchaseRepo.UpdatePurchase(ctx, purchase); err != nil {
+		return nil, fmt.Errorf("falha ao persistir atualização da compra: %w", err)
+	}
+
+	return purchase, nil
+}
+
 func (s *purchaseService) CreateManualPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error) {
 	if purchase.UserID == uuid.Nil {
 		return nil, errors.New("user_id is required")
