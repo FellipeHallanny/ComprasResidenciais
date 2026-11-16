@@ -1,12 +1,15 @@
 package config
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"ComprasResidenciais/internal/observability"
 
 	"github.com/joho/godotenv"
 )
@@ -18,6 +21,7 @@ type Config struct {
 	SefazCertPath     string
 	SefazCertPassword string
 	JWTSecret         string
+	Observability     *observability.Config
 }
 
 func LoadConfig() *Config {
@@ -44,10 +48,7 @@ func LoadConfig() *Config {
 		log.Println("Notice: Nenhum arquivo .env encontrado, utilizando variáveis de ambiente do sistema.")
 	}
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
+	port := cmp.Or(os.Getenv("PORT"), "8080")
 
 	dbURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
 	if dbURL == "" {
@@ -70,6 +71,8 @@ func LoadConfig() *Config {
 		log.Println("Aviso de segurança: JWT_SECRET possui menos de 32 caracteres. Recomenda-se uma chave com pelo menos 32 caracteres (256 bits).")
 	}
 
+	obsConfig := observability.LoadConfigFromEnv()
+
 	return &Config{
 		Port:              port,
 		DatabaseURL:       dbURL,
@@ -77,5 +80,6 @@ func LoadConfig() *Config {
 		SefazCertPath:     os.Getenv("SEFAZ_CERT_PATH"),
 		SefazCertPassword: os.Getenv("SEFAZ_CERT_PASSWORD"),
 		JWTSecret:         jwtSecret,
+		Observability:     obsConfig,
 	}
 }

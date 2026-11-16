@@ -1,6 +1,7 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -111,9 +112,7 @@ func NewUserService(userRepo ports.UserRepository) ports.UserService {
 }
 
 func (s *userService) CreateUser(ctx context.Context, name, email, phone, password, role string) (*domain.User, error) {
-	if role == "" {
-		role = domain.UserRoleMember
-	}
+	role = cmp.Or(role, domain.UserRoleMember)
 	var passwordHash string
 	if password != "" {
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -147,6 +146,9 @@ func (s *userService) ListUsers(ctx context.Context) ([]domain.User, error) {
 func (s *userService) UpdateUser(ctx context.Context, id uuid.UUID, name, email, phone, role string, isBlocked bool, newPassword string) (*domain.User, error) {
 	user, err := s.userRepo.GetByID(ctx, id)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrUserNotFound
+		}
 		return nil, err
 	}
 
@@ -177,7 +179,7 @@ func (s *userService) DeleteUser(ctx context.Context, id uuid.UUID) (*ports.Dele
 	user, err := s.userRepo.GetByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("user not found")
+			return nil, domain.ErrUserNotFound
 		}
 		return nil, err
 	}

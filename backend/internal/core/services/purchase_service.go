@@ -1,9 +1,11 @@
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -85,10 +87,7 @@ func (s *purchaseService) ProcessFiscalKey(ctx context.Context, key string) (*do
 }
 
 func (s *purchaseService) buildDraftFromParsed(ctx context.Context, parsed *ports.ParsedReceipt, origin domain.PurchaseOrigin) (*domain.Purchase, error) {
-	storeName := strings.TrimSpace(parsed.StoreName)
-	if storeName == "" {
-		storeName = "Estabelecimento Não Identificado"
-	}
+	storeName := cmp.Or(strings.TrimSpace(parsed.StoreName), "Estabelecimento Não Identificado")
 	store, err := s.storeRepo.FindOrCreateByName(ctx, storeName, parsed.StoreCNPJ)
 	if err != nil {
 		return nil, fmt.Errorf("error finding/creating store: %w", err)
@@ -264,13 +263,13 @@ func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, ite
 	g, gCtx := errgroup.WithContext(ctx)
 	g.SetLimit(5) // Limita a 5 workers para respeitar limites de taxa e não saturar conexões
 
+	// No Go 1.22+, variáveis de loop têm escopo por iteração; não é necessário criar 'k := key'
 	for key := range uniquePending {
-		k := key
 		g.Go(func() error {
-			canID, err := s.resolveCanonicalProduct(gCtx, k.rawDesc, k.baseUnit)
+			canID, err := s.resolveCanonicalProduct(gCtx, key.rawDesc, key.baseUnit)
 			if err == nil && canID != nil {
 				mu.Lock()
-				resolved[k] = canID
+				resolved[key] = canID
 				mu.Unlock()
 			}
 			return nil
@@ -297,7 +296,7 @@ func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, rawDesc, 
 	cleaned := cleanProductDescription(rawDesc)
 	vec, err := s.embedder.GenerateEmbedding(ctx, cleaned)
 	if err != nil {
-		fmt.Printf("[resolveCanonicalProduct] Warning: Failed to generate embedding: %v\n", err)
+		slog.WarnContext(ctx, "Failed to generate embedding", slog.String("description", cleaned), slog.Any("error", err))
 		return nil, err
 	}
 
@@ -319,7 +318,7 @@ func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, rawDesc, 
 	}
 
 	if err := s.productRepo.Create(ctx, newProd); err != nil {
-		fmt.Printf("[resolveCanonicalProduct] Error creating canonical product: %v\n", err)
+		slog.ErrorContext(ctx, "Error creating canonical product", slog.String("name", cleaned), slog.Any("error", err))
 		return nil, err
 	}
 

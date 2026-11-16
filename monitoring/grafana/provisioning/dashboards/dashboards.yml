@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: "Compras Residenciais"
+    orgId: 1
+    folder: "Compras Residenciais"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

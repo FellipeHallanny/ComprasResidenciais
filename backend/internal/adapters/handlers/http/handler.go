@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +13,7 @@ import (
 	"ComprasResidenciais/internal/adapters/repositories/postgres"
 	"ComprasResidenciais/internal/core/domain"
 	"ComprasResidenciais/internal/core/ports"
+	"ComprasResidenciais/internal/observability"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -24,7 +25,7 @@ import (
 // MaxReceiptUploadSize define o tamanho máximo aceito para imagens/PDFs de cupons fiscais (10 MB)
 const MaxReceiptUploadSize = 10 << 20
 
-// --- DTOs para Swagger / OpenAPI ---
+// --- DTOs para Swagger / OpenAPI ---\
 
 // CreateUserRequest payload para cadastro de morador
 type CreateUserRequest struct {
@@ -242,7 +243,8 @@ func (h *HTTPHandler) setupAdmin(c *gin.Context) {
 func (h *HTTPHandler) authStatus(c *gin.Context) {
 	hasAdmin, err := h.authService.GetAuthStatus(c.Request.Context())
 	if err != nil {
-		log.Printf("[AuthStatus Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("auth").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao verificar status de autenticação", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao verificar status de autenticação"})
 		return
 	}
@@ -277,7 +279,8 @@ func (h *HTTPHandler) getMe(c *gin.Context) {
 func (h *HTTPHandler) listUsers(c *gin.Context) {
 	users, err := h.userService.ListUsers(c.Request.Context())
 	if err != nil {
-		log.Printf("[ListUsers Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao listar moradores", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao listar moradores"})
 		return
 	}
@@ -313,7 +316,8 @@ func (h *HTTPHandler) createUser(c *gin.Context) {
 
 	user, err := h.userService.CreateUser(c.Request.Context(), req.Name, req.Email, req.Phone, req.Password, req.Role)
 	if err != nil {
-		log.Printf("[CreateUser Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao cadastrar morador", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao cadastrar morador"})
 		return
 	}
@@ -368,11 +372,12 @@ func (h *HTTPHandler) updateUser(c *gin.Context) {
 
 	user, err := h.userService.UpdateUser(c.Request.Context(), id, req.Name, req.Email, req.Phone, req.Role, req.IsBlocked, req.NewPassword)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) || err.Error() == "user not found" {
+		if errors.Is(err, domain.ErrUserNotFound) || errors.Is(err, pgx.ErrNoRows) || err.Error() == "user not found" {
 			c.JSON(http.StatusNotFound, gin.H{"error": "usuário não encontrado"})
 			return
 		}
-		log.Printf("[UpdateUser Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao atualizar morador", slog.String("user_id", idStr), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao atualizar morador"})
 		return
 	}
@@ -400,11 +405,12 @@ func (h *HTTPHandler) deleteUser(c *gin.Context) {
 
 	result, err := h.userService.DeleteUser(c.Request.Context(), id)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) || err.Error() == "user not found" {
+		if errors.Is(err, domain.ErrUserNotFound) || errors.Is(err, pgx.ErrNoRows) || err.Error() == "user not found" {
 			c.JSON(http.StatusNotFound, gin.H{"error": "usuário não encontrado"})
 			return
 		}
-		log.Printf("[DeleteUser Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao excluir morador", slog.String("user_id", idStr), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao excluir morador"})
 		return
 	}
@@ -423,7 +429,8 @@ func (h *HTTPHandler) deleteUser(c *gin.Context) {
 func (h *HTTPHandler) listStores(c *gin.Context) {
 	stores, err := h.storeRepo.ListAll(c.Request.Context())
 	if err != nil {
-		log.Printf("[ListStores Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao listar estabelecimentos", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao listar estabelecimentos"})
 		return
 	}
@@ -450,7 +457,8 @@ func (h *HTTPHandler) createStore(c *gin.Context) {
 
 	store, err := h.storeRepo.FindOrCreateByName(c.Request.Context(), req.Name, req.CNPJ)
 	if err != nil {
-		log.Printf("[CreateStore Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao cadastrar estabelecimento", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao cadastrar estabelecimento"})
 		return
 	}
@@ -502,7 +510,8 @@ func (h *HTTPHandler) updateStore(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "estabelecimento não encontrado"})
 			return
 		}
-		log.Printf("[UpdateStore Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao atualizar estabelecimento", slog.String("store_id", idStr), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao atualizar estabelecimento"})
 		return
 	}
@@ -538,7 +547,8 @@ func (h *HTTPHandler) deleteStore(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "estabelecimento não encontrado"})
 			return
 		}
-		log.Printf("[DeleteStore Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao excluir estabelecimento", slog.String("store_id", idStr), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao excluir estabelecimento"})
 		return
 	}
@@ -573,7 +583,8 @@ func (h *HTTPHandler) resetDatabase(c *gin.Context) {
 	}
 
 	if err := postgres.ResetDatabase(c.Request.Context(), h.pool); err != nil {
-		log.Printf("[ResetDatabase Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao reiniciar dados operacionais", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao reiniciar dados operacionais"})
 		return
 	}
@@ -639,7 +650,8 @@ func (h *HTTPHandler) uploadReceipt(c *gin.Context) {
 	limitedReader := io.LimitReader(file, MaxReceiptUploadSize+1)
 	fileBytes, err := io.ReadAll(limitedReader)
 	if err != nil {
-		log.Printf("[UploadReceipt Read Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("validation").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao ler os dados do arquivo de cupom", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao ler os dados do arquivo"})
 		return
 	}
@@ -650,12 +662,17 @@ func (h *HTTPHandler) uploadReceipt(c *gin.Context) {
 		return
 	}
 
+	uploadStart := time.Now()
 	draft, err := h.purchaseService.ProcessReceiptFile(c.Request.Context(), fileBytes, mimeType)
 	if err != nil {
-		log.Printf("[UploadReceipt Processing Error] %v", err)
+		observability.ReceiptProcessingTotal.WithLabelValues("gemini", "error").Inc()
+		observability.ErrorsTotal.WithLabelValues("ai").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao processar o cupom fiscal através do serviço de inteligência artificial", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao processar o cupom fiscal através do serviço de inteligência artificial"})
 		return
 	}
+	observability.ReceiptProcessingTotal.WithLabelValues("gemini", "success").Inc()
+	observability.ReceiptProcessingDuration.WithLabelValues("gemini").Observe(time.Since(uploadStart).Seconds())
 
 	c.JSON(http.StatusCreated, draft)
 }
@@ -683,12 +700,17 @@ func (h *HTTPHandler) processFiscalKey(c *gin.Context) {
 		return
 	}
 
+	sefazStart := time.Now()
 	draft, err := h.purchaseService.ProcessFiscalKey(c.Request.Context(), req.FiscalKey)
 	if err != nil {
-		log.Printf("[ProcessFiscalKey Error] %v", err)
+		observability.ReceiptProcessingTotal.WithLabelValues("sefaz", "error").Inc()
+		observability.ErrorsTotal.WithLabelValues("external_api").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao consultar nota fiscal na SEFAZ", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao consultar nota fiscal na SEFAZ"})
 		return
 	}
+	observability.ReceiptProcessingTotal.WithLabelValues("sefaz", "success").Inc()
+	observability.ReceiptProcessingDuration.WithLabelValues("sefaz").Observe(time.Since(sefazStart).Seconds())
 
 	c.JSON(http.StatusCreated, draft)
 }
@@ -800,7 +822,8 @@ func (h *HTTPHandler) listPurchases(c *gin.Context) {
 
 	list, err := h.purchaseService.ListPurchases(c.Request.Context(), limit, offset)
 	if err != nil {
-		log.Printf("[ListPurchases Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao listar histórico de compras", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao listar histórico de compras"})
 		return
 	}
@@ -821,7 +844,8 @@ func (h *HTTPHandler) searchProducts(c *gin.Context) {
 	query := c.Query("q")
 	products, err := h.analyticsService.SearchProducts(c.Request.Context(), query)
 	if err != nil {
-		log.Printf("[SearchProducts Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha na busca semântica de produtos", slog.String("query", query), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha na busca semântica de produtos"})
 		return
 	}
@@ -839,7 +863,8 @@ func (h *HTTPHandler) searchProducts(c *gin.Context) {
 func (h *HTTPHandler) getCatalogWithPrices(c *gin.Context) {
 	catalog, err := h.analyticsService.GetCatalogWithPrices(c.Request.Context())
 	if err != nil {
-		log.Printf("[CatalogPrices Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao consultar catálogo com preços", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao consultar catálogo com preços"})
 		return
 	}
@@ -866,7 +891,8 @@ func (h *HTTPHandler) getPriceComparison(c *gin.Context) {
 
 	view, err := h.analyticsService.GetPriceComparison(c.Request.Context(), id)
 	if err != nil {
-		log.Printf("[PriceComparison Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao obter comparativo de preços", slog.String("product_id", prodIdStr), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao obter comparativo de preços"})
 		return
 	}
@@ -894,7 +920,8 @@ func (h *HTTPHandler) getMonthlyOscillation(c *gin.Context) {
 
 	oscillation, err := h.analyticsService.GetMonthlyOscillation(c.Request.Context(), id)
 	if err != nil {
-		log.Printf("[MonthlyOscillation Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao calcular oscilação mensal de preços", slog.String("product_id", prodIdStr), slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao calcular oscilação mensal de preços"})
 		return
 	}
@@ -913,7 +940,8 @@ func (h *HTTPHandler) getMonthlyOscillation(c *gin.Context) {
 func (h *HTTPHandler) getGlobalSummary(c *gin.Context) {
 	summary, err := h.analyticsService.GetGlobalSummary(c.Request.Context(), time.Now())
 	if err != nil {
-		log.Printf("[GlobalSummary Error] %v", err)
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao gerar resumo analítico", slog.Any("error", err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao gerar resumo analítico"})
 		return
 	}
@@ -938,7 +966,10 @@ func (h *HTTPHandler) sendShoppingListEmail(c *gin.Context) {
 		return
 	}
 
-	log.Printf("[ShoppingList] Lista de compras enviada com sucesso para %s: %s\n", req.ToEmail, req.Subject)
+	slog.InfoContext(c.Request.Context(), "Lista de compras enviada com sucesso",
+		slog.String("recipient", req.ToEmail),
+		slog.String("subject", req.Subject),
+	)
 	c.JSON(http.StatusOK, gin.H{
 		"status":  "ok",
 		"message": fmt.Sprintf("Lista de compras enviada para %s com sucesso.", req.ToEmail),

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -17,6 +17,7 @@ import (
 	"ComprasResidenciais/internal/config"
 	"ComprasResidenciais/internal/core/ports"
 	"ComprasResidenciais/internal/core/services"
+	"ComprasResidenciais/internal/observability"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
@@ -46,13 +47,21 @@ import (
 // @description Digite "Bearer " seguido do token JWT recebido no login (ex: Bearer eyJhbGci...).
 func main() {
 	cfg := config.LoadConfig()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	// 1. Conexão otimizada com o pool do PostgreSQL
+	// 1. Inicialização do subsistema unificado de Observabilidade (Logs slog, Tracing OTel, Métricas Prometheus e pprof)
+	obs, err := observability.Setup(ctx, cfg.Observability)
+	if err != nil {
+		slog.Error("Falha crítica ao inicializar módulo de observabilidade", "error", err)
+		os.Exit(1)
+	}
+
+	// 2. Conexão otimizada com o pool do PostgreSQL
 	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("Unable to parse DATABASE_URL: %v", err)
+		slog.Error("Unable to parse DATABASE_URL", "error", err)
+		os.Exit(1)
 	}
 	poolConfig.MaxConns = 25
 	poolConfig.MinConns = 5
@@ -68,38 +77,42 @@ func main() {
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
-		log.Fatalf("Unable to connect to database pool: %v", err)
+		slog.Error("Unable to connect to database pool", "error", err)
+		os.Exit(1)
 	}
 	defer pool.Close()
 
 	if err := pool.Ping(ctx); err != nil {
-		log.Printf("Warning: Database ping failed: %v (continuing startup)", err)
+		slog.Warn("Warning: Database ping failed (continuing startup)", "error", err)
 	} else {
-		log.Println("Database connection established successfully.")
+		slog.Info("Database connection established successfully.")
 		// Executa migrações automáticas incrementais / esquema inicial
 		if err := pgRepo.RunAutoMigrations(ctx, pool); err != nil {
-			log.Printf("Warning: Auto migrations failed: %v", err)
+			slog.Warn("Warning: Auto migrations failed", "error", err)
 		}
 	}
 
-	// 2. Instanciação dos Repositórios (Driven Adapters)
+	// Ativa telemetria e métricas em tempo real do pool do PostgreSQL
+	obs.TrackDBPool(ctx, pool)
+
+	// 3. Instanciação dos Repositórios (Driven Adapters)
 	userRepository := pgRepo.NewUserRepository(pool)
 	storeRepository := pgRepo.NewStoreRepository(pool)
 	productRepository := pgRepo.NewCanonicalProductRepository(pool)
 	purchaseRepository := pgRepo.NewPurchaseRepository(pool)
 
-	// 3. Provedores de IA e Fiscais
+	// 4. Provedores de IA e Fiscais
 	var gemini *geminiAdapter.GeminiAdapter
 	if cfg.GeminiAPIKey != "" {
 		g, err := geminiAdapter.NewGeminiAdapter(ctx, cfg.GeminiAPIKey)
 		if err != nil {
-			log.Printf("Warning: failed to initialize Gemini adapter: %v", err)
+			slog.Warn("Warning: failed to initialize Gemini adapter", "error", err)
 		} else {
 			gemini = g
-			log.Println("Gemini Multimodal & Embeddings Adapter initialized.")
+			slog.Info("Gemini Multimodal & Embeddings Adapter initialized.")
 		}
 	} else {
-		log.Println("Notice: GEMINI_API_KEY not set. Multimodal vision and semantic embeddings will be mock/disabled.")
+		slog.Info("Notice: GEMINI_API_KEY not set. Multimodal vision and semantic embeddings will be mock/disabled.")
 	}
 
 	var parser ports.ReceiptParser
@@ -111,7 +124,7 @@ func main() {
 
 	sefaz := sefazAdapter.NewSefazAdapter(cfg.SefazCertPath, cfg.SefazCertPassword)
 
-	// 4. Casos de Uso / Domínio (Core Services)
+	// 5. Casos de Uso / Domínio (Core Services)
 	purchaseService := services.NewPurchaseService(
 		purchaseRepository,
 		productRepository,
@@ -125,10 +138,15 @@ func main() {
 	userService := services.NewUserService(userRepository)
 	authService := services.NewAuthService(userRepository, cfg.JWTSecret)
 
-	// 5. Adaptador HTTP Gin (Driving Adapter)
+	// 6. Adaptador HTTP Gin (Driving Adapter) instrumentado
 	gin.SetMode(gin.ReleaseMode)
-	router := gin.Default()
+	router := gin.New()
+	router.Use(gin.Recovery())
+	router.Use(obs.Middleware())
 	router.MaxMultipartMemory = 12 << 20 // 12 MB limite de buffer para uploads multipart
+
+	// Registra rotas de observabilidade (/metrics Prometheus e /debug/pprof protegido)
+	obs.RegisterRoutes(router)
 
 	// Documentação Interativa Swagger / OpenAPI
 	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
@@ -149,25 +167,32 @@ func main() {
 		IdleTimeout:       120 * time.Second, // Mantém conexões TCP keep-alive saudáveis
 	}
 
-	// Graceful shutdown em background com janela segura
+	// Graceful shutdown em background com signal.NotifyContext
 	go func() {
-		quit := make(chan os.Signal, 1)
-		signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
-		sig := <-quit
-		log.Printf("Encerrando servidor com segurança (sinal: %v)...\n", sig)
+		<-ctx.Done()
+		slog.Info("Sinal de encerramento recebido. Encerrando servidor HTTP...")
 
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer shutdownCancel()
 
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			log.Printf("Erro no encerramento: %v\n", err)
+			slog.Error("Erro no encerramento do servidor HTTP", "error", err)
+		}
+
+		if err := obs.Shutdown(shutdownCtx); err != nil {
+			slog.Error("Erro no encerramento da observabilidade", "error", err)
 		}
 	}()
 
-	log.Printf("Servidor HTTP REST ouvindo na porta %s (http://localhost:%s)", cfg.Port, cfg.Port)
-	log.Printf("Documentação Swagger UI disponível em http://localhost:%s/swagger/index.html", cfg.Port)
+	slog.Info("Servidor HTTP REST iniciado",
+		"port", cfg.Port,
+		"url", "http://localhost:"+cfg.Port,
+		"swagger", "http://localhost:"+cfg.Port+"/swagger/index.html",
+		"metrics", "http://localhost:"+cfg.Port+"/metrics",
+	)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("listen: %s\n", err)
+		slog.Error("Falha crítica no servidor HTTP", "error", err)
+		os.Exit(1)
 	}
-	log.Println("Servidor finalizado com sucesso.")
+	slog.Info("Servidor finalizado com sucesso.")
 }

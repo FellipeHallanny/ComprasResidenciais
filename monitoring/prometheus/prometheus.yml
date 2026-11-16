@@ -1,0 +1,15 @@
+﻿global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+rule_files:
+  - "alerts.yml"
+
+scrape_configs:
+  - job_name: "compras-residenciais-api"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+        labels:
+          service: "compras-residenciais"
+          env: "development"

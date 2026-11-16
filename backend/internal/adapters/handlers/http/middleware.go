@@ -2,6 +2,7 @@ package http
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -114,7 +115,7 @@ func CORSMiddleware() gin.HandlerFunc {
 	allowedOriginsEnv := os.Getenv("CORS_ALLOWED_ORIGINS")
 	var allowedOrigins []string
 	if allowedOriginsEnv != "" {
-		for _, o := range strings.Split(allowedOriginsEnv, ",") {
+		for o := range strings.SplitSeq(allowedOriginsEnv, ",") {
 			if trimmed := strings.TrimSpace(o); trimmed != "" {
 				allowedOrigins = append(allowedOrigins, trimmed)
 			}
@@ -195,7 +196,7 @@ func NewIPRateLimiter(r rate.Limit, b int) *IPRateLimiter {
 		stopCh:  make(chan struct{}),
 	}
 
-	// Limpeza e compactação periódica a cada 5 minutos
+	// Limpeza e compactação periódica a cada 5 minutos usando maps.DeleteFunc (Go 1.21+)
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
@@ -205,24 +206,10 @@ func NewIPRateLimiter(r rate.Limit, b int) *IPRateLimiter {
 				return
 			case <-ticker.C:
 				limiter.mu.Lock()
-				now := time.Now().UnixNano()
-				tenMinutesAgo := now - int64(10*time.Minute)
-
-				activeCount := 0
-				for _, client := range limiter.clients {
-					if client.lastSeen.Load() > tenMinutesAgo {
-						activeCount++
-					}
-				}
-
-				// Reconstrói o mapa com o tamanho exato dos clientes ativos para liberar buckets antigos para o GC
-				newClients := make(map[string]*clientLimiter, activeCount)
-				for ip, client := range limiter.clients {
-					if client.lastSeen.Load() > tenMinutesAgo {
-						newClients[ip] = client
-					}
-				}
-				limiter.clients = newClients
+				tenMinutesAgo := time.Now().UnixNano() - int64(10*time.Minute)
+				maps.DeleteFunc(limiter.clients, func(ip string, client *clientLimiter) bool {
+					return client.lastSeen.Load() <= tenMinutesAgo
+				})
 				limiter.mu.Unlock()
 			}
 		}

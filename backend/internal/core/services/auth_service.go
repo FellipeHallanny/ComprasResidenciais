@@ -175,7 +175,7 @@ func (s *authService) GetAuthStatus(ctx context.Context) (bool, error) {
 }
 
 func (s *authService) ValidateToken(ctx context.Context, tokenString string) (*domain.User, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &AuthClaims{}, func(t *jwt.Token) (interface{}, error) {
+	token, err := jwt.ParseWithClaims(tokenString, &AuthClaims{}, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("método de assinatura inesperado: %v", t.Header["alg"])
 		}

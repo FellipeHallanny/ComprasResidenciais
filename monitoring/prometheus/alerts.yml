@@ -1,0 +1,81 @@
+﻿groups:
+  - name: compras_residenciais_alerts
+    rules:
+      # --- Golden Signal: Taxa de Erro HTTP ---
+      - alert: HighHttpErrorRate
+        expr: |
+          sum(rate(compras_http_requests_total{status=~"5.."}[5m]))
+          /
+          sum(rate(compras_http_requests_total[5m])) > 0.01
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Taxa de erro HTTP 5xx acima de 1% por 5 minutos"
+          description: "A API ComprasResidenciais está retornando mais de 1% de respostas 5xx. Taxa atual: {{ $value | humanizePercentage }}"
+
+      - alert: CriticalHttpErrorSpike
+        expr: |
+          sum(rate(compras_http_requests_total{status=~"5.."}[1m]))
+          /
+          sum(rate(compras_http_requests_total[1m])) > 0.05
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Pico crítico de erros HTTP 5xx (> 5%)"
+          description: "Spike súbito de falhas 5xx detectado na API. Taxa imediata: {{ $value | humanizePercentage }}"
+
+      # --- Golden Signal: Latência HTTP P99 ---
+      - alert: HighHttpLatencyP99
+        expr: |
+          histogram_quantile(0.99, sum(rate(compras_http_request_duration_seconds_bucket[5m])) by (le)) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Latência P99 da API HTTP superior a 2 segundos"
+          description: "O percentil P99 de duração das requisições está em {{ $value | humanizeDuration }}."
+
+      # --- Golden Signal: Saturação de Conexões do Pool PostgreSQL ---
+      - alert: DBPoolHighSaturation
+        expr: |
+          compras_db_connections_active / compras_db_connections_max > 0.90
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pool de conexões PostgreSQL acima de 90% de ocupação"
+          description: "O pool de conexões com o banco de dados está operando em {{ $value | humanizePercentage }} da capacidade máxima."
+
+      - alert: DBPoolExhaustionWaits
+        expr: |
+          rate(compras_db_empty_acquire_count_total[5m]) > 0.5
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Requisições aguardando liberação de conexões do banco de dados"
+          description: "Conexões ao PostgreSQL esgotadas, causando filas de espera na aquisição de conexões."
+
+      # --- Negócio & IA: Falhas na Extração de Cupons Fiscais ---
+      - alert: ReceiptExtractionFailures
+        expr: |
+          sum(rate(compras_receipt_processing_total{status="error"}[10m])) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Erros frequentes no processamento de cupons fiscais (Gemini / SEFAZ)"
+          description: "Falhas contínuas na extração de cupons fiscais detectadas nos últimos 10 minutos."
+
+      # --- Runtime Go: Alerta de Vazamento de Goroutines ---
+      - alert: GoroutineLeakSuspected
+        expr: |
+          predict_linear(go_goroutines[15m], 3600) > 1000 and deriv(go_goroutines[15m]) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Crescimento contínuo e anômalo de Goroutines (possível leak)"
+          description: "O número de goroutines ativas está em ascensão contínua ({{ $value }} projetadas para 1h)."

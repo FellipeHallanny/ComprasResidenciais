@@ -491,7 +491,7 @@ func (r *purchaseRepo) CreatePurchase(ctx context.Context, p *domain.Purchase) e
 	}
 
 	if len(p.Items) > 0 {
-		rows := make([][]interface{}, len(p.Items))
+		rows := make([][]any, len(p.Items))
 		for i := range p.Items {
 			item := &p.Items[i]
 			itemUUID := item.ID
@@ -504,7 +504,7 @@ func (r *purchaseRepo) CreatePurchase(ctx context.Context, p *domain.Purchase) e
 				itemCreatedAt = time.Now()
 				item.CreatedAt = itemCreatedAt
 			}
-			rows[i] = []interface{}{
+			rows[i] = []any{
 				itemUUID, p.ID, item.RawDescription, item.Quantity, item.PackageSize, item.PackageUnit,
 				item.TotalUnits, item.TotalPrice, item.UnitPrice, item.NormalizedPrice, item.CanonicalProductID, itemCreatedAt,
 			}
@@ -550,7 +550,7 @@ func (r *purchaseRepo) UpdatePurchase(ctx context.Context, p *domain.Purchase) e
 	}
 
 	if len(p.Items) > 0 {
-		rows := make([][]interface{}, len(p.Items))
+		rows := make([][]any, len(p.Items))
 		for i := range p.Items {
 			item := &p.Items[i]
 			itemUUID := item.ID
@@ -563,7 +563,7 @@ func (r *purchaseRepo) UpdatePurchase(ctx context.Context, p *domain.Purchase) e
 				itemCreatedAt = time.Now()
 				item.CreatedAt = itemCreatedAt
 			}
-			rows[i] = []interface{}{
+			rows[i] = []any{
 				itemUUID, p.ID, item.RawDescription, item.Quantity, item.PackageSize, item.PackageUnit,
 				item.TotalUnits, item.TotalPrice, item.UnitPrice, item.NormalizedPrice, item.CanonicalProductID, itemCreatedAt,
 			}

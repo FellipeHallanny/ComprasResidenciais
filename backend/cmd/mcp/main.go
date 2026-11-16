@@ -1,6 +1,12 @@
 package main
 
 import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
 	geminiAdapter "ComprasResidenciais/internal/adapters/ai/gemini"
 	mcpServer "ComprasResidenciais/internal/adapters/handlers/mcp"
 	pgRepo "ComprasResidenciais/internal/adapters/repositories/postgres"
@@ -8,16 +14,14 @@ import (
 	"ComprasResidenciais/internal/config"
 	"ComprasResidenciais/internal/core/ports"
 	"ComprasResidenciais/internal/core/services"
-	"context"
-	"log"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	cfg := config.LoadConfig()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	// 1. Conexão com o banco de dados
 	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)

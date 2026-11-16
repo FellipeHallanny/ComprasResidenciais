@@ -9,6 +9,13 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+var (
+	ErrUserNotFound     = errors.New("user not found")
+	ErrPurchaseNotFound = errors.New("purchase not found")
+	ErrStoreNotFound    = errors.New("store not found")
+	ErrProductNotFound  = errors.New("product not found")
+)
+
 const (
 	UserRoleAdmin  = "ADMIN"
 	UserRoleMember = "MEMBER"
