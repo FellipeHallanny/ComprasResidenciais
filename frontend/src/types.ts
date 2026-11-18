@@ -5,6 +5,8 @@
   phone?: string;
   role: 'ADMIN' | 'MEMBER';
   is_blocked: boolean;
+  telegram_chat_id?: number;
+  telegram_username?: string;
   created_at: string;
   updated_at: string;
 }
@@ -28,7 +30,7 @@ export interface Store {
 }
 
 export type PurchaseStatus = 'DRAFT' | 'CONFIRMED';
-export type PurchaseOrigin = 'MANUAL' | 'LLM_UPLOAD' | 'SEFAZ';
+export type PurchaseOrigin = 'MANUAL' | 'LLM_UPLOAD' | 'SEFAZ' | 'VOICE' | 'TELEGRAM';
 
 export interface PurchaseItem {
   id?: string;
@@ -54,9 +56,11 @@ export interface Purchase {
   status: PurchaseStatus;
   origin: PurchaseOrigin;
   fiscal_key?: string;
-  items?: PurchaseItem[];
   created_at: string;
   updated_at: string;
+  items?: PurchaseItem[];
+  user?: User;
+  store?: Store;
 }
 
 export interface CanonicalProduct {
@@ -138,5 +142,26 @@ export interface CatalogItemView {
 export interface SelectedShoppingItem {
   product: CatalogItemView;
   desired_quantity: number;
+}
+
+export interface ShoppingListItem {
+  id: string;
+  product_id?: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  completed: boolean;
   notes?: string;
+  store_name?: string;
+  estimated_price?: number;
+}
+
+export interface DeletePurchaseResponse {
+  message: string;
+  id: string;
+}
+
+export interface DeletePurchaseItemResponse {
+  message: string;
+  purchase: Purchase;
 }

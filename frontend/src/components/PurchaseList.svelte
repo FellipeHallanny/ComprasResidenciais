@@ -11,7 +11,10 @@
     X,
     Eye,
     Edit3,
-    ShieldCheck
+    ShieldCheck,
+    Trash2,
+    AlertTriangle,
+    Loader2
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
@@ -23,9 +26,10 @@
     loading: boolean;
     onrefresh: () => void;
     oneditpurchase?: (purchase: Purchase) => void;
+    ondeletepurchase?: (message?: string) => void;
   }
 
-  let { purchases, stores, users, loading, onrefresh, oneditpurchase }: Props = $props();
+  let { purchases, stores, users, loading, onrefresh, oneditpurchase, ondeletepurchase }: Props = $props();
 
   const purchaseList = $derived(purchases ?? []);
   const storeList = $derived(stores ?? []);
@@ -94,9 +98,134 @@
       oneditpurchase?.(p);
     }
   }
+
+  // --- Exclusão de Compra (Exclusivo Administrador) ---
+  let purchaseToDelete = $state<Purchase | null>(null);
+  let isDeletingPurchase = $state(false);
+
+  // --- Exclusão de Item Individual (Exclusivo Administrador) ---
+  interface ItemDeletionTarget {
+    purchaseId: string;
+    itemId: string;
+    rawDescription: string;
+    totalPrice: number;
+  }
+  let itemToDelete = $state<ItemDeletionTarget | null>(null);
+  let isDeletingItem = $state(false);
+
+  // Feedback de ações
+  let actionFeedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  function promptDeletePurchase(p: Purchase) {
+    if (!auth.isAdmin) {
+      actionFeedback = { type: 'error', message: 'Apenas administradores podem excluir compras do sistema.' };
+      return;
+    }
+    actionFeedback = null;
+    purchaseToDelete = p;
+  }
+
+  async function confirmDeletePurchase() {
+    if (!auth.isAdmin || !purchaseToDelete) return;
+    isDeletingPurchase = true;
+    actionFeedback = null;
+    try {
+      await api.deletePurchase(purchaseToDelete.id);
+      const storeName = getStoreName(purchaseToDelete.store_id);
+      const dateStr = formatDate(purchaseToDelete.purchased_at);
+      const totalStr = formatBRL(purchaseToDelete.total_amount);
+
+      if (selectedPurchase?.id === purchaseToDelete.id) {
+        selectedPurchase = null;
+      }
+      const deletedId = purchaseToDelete.id;
+      purchaseToDelete = null;
+
+      const successMsg = `Compra de ${storeName} (${dateStr}) de ${totalStr} excluída com sucesso!`;
+      actionFeedback = { type: 'success', message: successMsg };
+      setTimeout(() => {
+        if (actionFeedback?.type === 'success') actionFeedback = null;
+      }, 5000);
+
+      ondeletepurchase?.(successMsg);
+      onrefresh();
+    } catch (err: any) {
+      console.error('Falha ao excluir compra:', err);
+      actionFeedback = { type: 'error', message: err.message || 'Falha ao excluir compra.' };
+    } finally {
+      isDeletingPurchase = false;
+    }
+  }
+
+  function promptDeleteItem(purchaseId: string, item: { id?: string; raw_description: string; total_price: number }) {
+    if (!auth.isAdmin) {
+      actionFeedback = { type: 'error', message: 'Apenas administradores podem excluir itens de compras.' };
+      return;
+    }
+    if (!item.id) {
+      actionFeedback = { type: 'error', message: 'Item sem identificador válido para exclusão.' };
+      return;
+    }
+    actionFeedback = null;
+    itemToDelete = {
+      purchaseId,
+      itemId: item.id,
+      rawDescription: item.raw_description,
+      totalPrice: item.total_price,
+    };
+  }
+
+  async function confirmDeleteItem() {
+    if (!auth.isAdmin || !itemToDelete) return;
+    isDeletingItem = true;
+    actionFeedback = null;
+    try {
+      const res = await api.deletePurchaseItem(itemToDelete.purchaseId, itemToDelete.itemId);
+      if (selectedPurchase && selectedPurchase.id === itemToDelete.purchaseId) {
+        selectedPurchase = res.purchase;
+      }
+      const itemDesc = itemToDelete.rawDescription;
+      itemToDelete = null;
+
+      actionFeedback = { type: 'success', message: `Item "${itemDesc}" removido com sucesso!` };
+      setTimeout(() => {
+        if (actionFeedback?.type === 'success') actionFeedback = null;
+      }, 5000);
+
+      onrefresh();
+    } catch (err: any) {
+      console.error('Falha ao excluir item da compra:', err);
+      actionFeedback = { type: 'error', message: err.message || 'Falha ao excluir item da compra.' };
+    } finally {
+      isDeletingItem = false;
+    }
+  }
 </script>
 
 <div class="space-y-6">
+  {#if actionFeedback}
+    <div
+      class="p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs sm:text-sm animate-fade-in {actionFeedback.type === 'success' ? 'bg-emerald-950/40 border-emerald-800/50 text-emerald-300' : 'bg-rose-950/40 border-rose-800/50 text-rose-300'}"
+      role="alert"
+    >
+      <div class="flex items-center gap-2.5">
+        {#if actionFeedback.type === 'success'}
+          <CheckCircle2 class="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+        {:else}
+          <AlertTriangle class="w-4 h-4 text-rose-400 shrink-0" aria-hidden="true" />
+        {/if}
+        <span>{actionFeedback.message}</span>
+      </div>
+      <button
+        onclick={() => actionFeedback = null}
+        class="text-slate-400 hover:text-white p-1 rounded-md transition-colors cursor-pointer"
+        aria-label="Fechar notificação"
+      >
+        <X class="w-3.5 h-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  {/if}
+
   <!-- Controls bar -->
   <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#0e131f] border border-[#1b2234] p-4 sm:p-5 rounded-xl">
     <div>
@@ -106,9 +235,9 @@
           Histórico Geral de Compras
         </h2>
         {#if auth.isAdmin}
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20" title="Como Administrador, você possui permissão para editar notas fiscais salvas">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20" title="Como Administrador, você possui permissão para editar notas fiscais salvas e excluir compras ou itens">
             <ShieldCheck class="w-3 h-3 text-amber-400" aria-hidden="true" />
-            Edição Liberada
+            Gerenciamento Admin Ativo
           </span>
         {/if}
       </div>
@@ -232,6 +361,14 @@
                       >
                         <Edit3 class="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
+                      <button
+                        onclick={() => promptDeletePurchase(p)}
+                        class="p-1.5 rounded-md bg-[#182030] hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-rose-400"
+                        title="Excluir compra permanentemente (Apenas Administrador)"
+                        aria-label="Excluir compra de {formatDate(p.purchased_at)}"
+                      >
+                        <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
                     {/if}
                   </div>
                 </td>
@@ -283,6 +420,9 @@
                   <th class="px-4 py-2.5">Embalagem</th>
                   <th class="px-4 py-2.5 text-right">Preço Total</th>
                   <th class="px-4 py-2.5 text-right text-emerald-400">Normalizado</th>
+                  {#if auth.isAdmin}
+                    <th class="px-4 py-2.5 text-center">Ações</th>
+                  {/if}
                 </tr>
               </thead>
               <tbody class="divide-y divide-[#182030]">
@@ -296,6 +436,20 @@
                     <td class="px-4 py-2.5 text-right font-semibold text-emerald-400 font-mono tabular-nums">
                       {item.normalized_price ? `${formatBRL(item.normalized_price)}/${item.package_unit === 'g' ? 'kg' : (item.package_unit === 'ml' ? 'L' : item.package_unit)}` : '-'}
                     </td>
+                    {#if auth.isAdmin}
+                      <td class="px-4 py-2.5 text-center whitespace-nowrap">
+                        {#if item.id}
+                          <button
+                            onclick={() => promptDeleteItem(selectedPurchase!.id, item)}
+                            class="p-1.5 rounded-md bg-[#182030] hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-rose-400"
+                            title="Excluir este item da compra (Apenas Administrador)"
+                            aria-label="Excluir item {item.raw_description}"
+                          >
+                            <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        {/if}
+                      </td>
+                    {/if}
                   </tr>
                 {/each}
               </tbody>
@@ -311,20 +465,169 @@
             <span class="text-lg font-bold text-white font-mono tabular-nums">{formatBRL(selectedPurchase.total_amount)}</span>
           </div>
           {#if auth.isAdmin}
-            <button
-              onclick={() => {
-                if (selectedPurchase) {
-                  triggerEdit(selectedPurchase);
-                }
-              }}
-              class="px-3.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
-              title="Editar compra e corrigir valores dos itens (Administrador)"
-            >
-              <Edit3 class="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Editar Compra</span>
-            </button>
+            <div class="flex items-center gap-2">
+              <button
+                onclick={() => {
+                  if (selectedPurchase) {
+                    promptDeletePurchase(selectedPurchase);
+                  }
+                }}
+                class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-rose-400"
+                title="Excluir compra inteira permanentemente (Administrador)"
+              >
+                <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Excluir Compra</span>
+              </button>
+              <button
+                onclick={() => {
+                  if (selectedPurchase) {
+                    triggerEdit(selectedPurchase);
+                  }
+                }}
+                class="px-3.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400"
+                title="Editar compra e corrigir valores dos itens (Administrador)"
+              >
+                <Edit3 class="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Editar Compra</span>
+              </button>
+            </div>
           {/if}
         </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- Confirmation Modal: Excluir Compra (Apenas Administrador) -->
+{#if purchaseToDelete}
+  <div class="fixed inset-0 z-60 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain">
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="delete-purchase-dialog-title"
+      aria-describedby="delete-purchase-dialog-desc"
+      class="bg-[#0e131f] border border-rose-500/30 rounded-xl w-full max-w-md shadow-2xl overflow-hidden p-5 space-y-4"
+    >
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center shrink-0">
+          <Trash2 class="w-5 h-5 text-rose-400" aria-hidden="true" />
+        </div>
+        <div class="space-y-1">
+          <h3 id="delete-purchase-dialog-title" class="text-base font-semibold text-white">
+            Excluir Compra?
+          </h3>
+          <p id="delete-purchase-dialog-desc" class="text-xs text-slate-400">
+            Esta ação é irreversível e excluirá permanentemente a compra e todos os itens vinculados a ela. Apenas administradores podem realizar esta exclusão.
+          </p>
+        </div>
+      </div>
+
+      <!-- Resumo da Compra a excluir -->
+      <div class="p-3 bg-[#090d16] rounded-lg border border-[#1b2234] text-xs space-y-1.5">
+        <div class="flex justify-between">
+          <span class="text-slate-400">Estabelecimento:</span>
+          <span class="text-white font-medium">{getStoreName(purchaseToDelete.store_id)}</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">Data da compra:</span>
+          <span class="text-white font-mono">{formatDate(purchaseToDelete.purchased_at)}</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-slate-400">Comprador:</span>
+          <span class="text-white">{getUserName(purchaseToDelete.user_id)}</span>
+        </div>
+        <div class="flex justify-between pt-1.5 border-t border-[#182030]">
+          <span class="text-slate-300 font-semibold">Valor Total:</span>
+          <span class="text-emerald-400 font-mono font-bold text-sm">{formatBRL(purchaseToDelete.total_amount)}</span>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button
+          type="button"
+          disabled={isDeletingPurchase}
+          onclick={() => purchaseToDelete = null}
+          class="px-4 py-2 rounded-lg bg-[#182030] hover:bg-[#202b40] text-slate-300 hover:text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          disabled={isDeletingPurchase}
+          onclick={confirmDeletePurchase}
+          class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm shadow-rose-950 disabled:opacity-50"
+        >
+          {#if isDeletingPurchase}
+            <Loader2 class="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            <span>Excluindo...</span>
+          {:else}
+            <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Sim, Excluir Compra</span>
+          {/if}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- Confirmation Modal: Excluir Item (Apenas Administrador) -->
+{#if itemToDelete}
+  <div class="fixed inset-0 z-60 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain">
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="delete-item-dialog-title"
+      aria-describedby="delete-item-dialog-desc"
+      class="bg-[#0e131f] border border-rose-500/30 rounded-xl w-full max-w-md shadow-2xl overflow-hidden p-5 space-y-4"
+    >
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center shrink-0">
+          <Trash2 class="w-5 h-5 text-rose-400" aria-hidden="true" />
+        </div>
+        <div class="space-y-1">
+          <h3 id="delete-item-dialog-title" class="text-base font-semibold text-white">
+            Remover Item da Compra?
+          </h3>
+          <p id="delete-item-dialog-desc" class="text-xs text-slate-400">
+            O item será excluído permanentemente desta compra e o valor total da nota fiscal será recalculado automaticamente.
+          </p>
+        </div>
+      </div>
+
+      <div class="p-3 bg-[#090d16] rounded-lg border border-[#1b2234] text-xs space-y-1.5">
+        <div class="flex justify-between">
+          <span class="text-slate-400">Descrição do Item:</span>
+          <span class="text-white font-medium">{itemToDelete.rawDescription}</span>
+        </div>
+        <div class="flex justify-between pt-1.5 border-t border-[#182030]">
+          <span class="text-slate-300 font-semibold">Valor do Item:</span>
+          <span class="text-rose-400 font-mono font-bold text-sm">{formatBRL(itemToDelete.totalPrice)}</span>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button
+          type="button"
+          disabled={isDeletingItem}
+          onclick={() => itemToDelete = null}
+          class="px-4 py-2 rounded-lg bg-[#182030] hover:bg-[#202b40] text-slate-300 hover:text-white text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          disabled={isDeletingItem}
+          onclick={confirmDeleteItem}
+          class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm shadow-rose-950 disabled:opacity-50"
+        >
+          {#if isDeletingItem}
+            <Loader2 class="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            <span>Removendo...</span>
+          {:else}
+            <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Sim, Remover Item</span>
+          {/if}
+        </button>
       </div>
     </div>
   </div>

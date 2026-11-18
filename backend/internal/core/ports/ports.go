@@ -29,6 +29,11 @@ type UserRepository interface {
 	Create(ctx context.Context, user *domain.User) error
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
+	FindByTelegramChatID(ctx context.Context, chatID int64) (*domain.User, error)
+	LinkTelegramChatID(ctx context.Context, userID uuid.UUID, chatID int64, username string) error
+	CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID) (string, error)
+	ValidateTelegramLinkToken(ctx context.Context, token string) (*domain.User, error)
+	UnlinkTelegramChatID(ctx context.Context, userID uuid.UUID) error
 	ListAll(ctx context.Context) ([]domain.User, error)
 	Update(ctx context.Context, user *domain.User) error
 	Delete(ctx context.Context, id uuid.UUID) error
@@ -63,6 +68,8 @@ type PurchaseRepository interface {
 	UpdatePurchase(ctx context.Context, purchase *domain.Purchase) error
 	GetPurchaseByID(ctx context.Context, id uuid.UUID) (*domain.Purchase, error)
 	ListPurchases(ctx context.Context, limit int, offset int) ([]domain.Purchase, error)
+	DeletePurchase(ctx context.Context, id uuid.UUID) error
+	DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error)
 
 	// Consultas analíticas
 	GetPriceComparison(ctx context.Context, canonicalProductID uuid.UUID) (*domain.PriceComparisonView, error)
@@ -95,6 +102,11 @@ type ReceiptParser interface {
 	ParseReceipt(ctx context.Context, fileBytes []byte, mimeType string) (*ParsedReceipt, error)
 }
 
+// AudioParser define a porta para transcrição e interpretação de áudios/mensagens de voz
+type AudioParser interface {
+	ParseAudioIntent(ctx context.Context, audioBytes []byte, mimeType string) (*domain.ParsedAudioIntent, error)
+}
+
 // SefazAdapterPort define a porta para consultas de NFe/NFCe via SEFAZ
 type SefazAdapterPort interface {
 	ConsultarChave(ctx context.Context, chaveNFe string) (*ParsedReceipt, error)
@@ -111,11 +123,14 @@ type EmbeddingProvider interface {
 type PurchaseService interface {
 	ProcessReceiptFile(ctx context.Context, fileBytes []byte, mimeType string) (*domain.Purchase, error)
 	ProcessFiscalKey(ctx context.Context, key string) (*domain.Purchase, error)
+	ProcessAudioPurchase(ctx context.Context, audioBytes []byte, mimeType string) (*domain.Purchase, *domain.ParsedAudioIntent, error)
 	ConfirmPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	UpdatePurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	CreateManualPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	GetPurchase(ctx context.Context, id uuid.UUID) (*domain.Purchase, error)
 	ListPurchases(ctx context.Context, limit, offset int) ([]domain.Purchase, error)
+	DeletePurchase(ctx context.Context, id uuid.UUID) error
+	DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error)
 }
 
 // AnalyticsService define os casos de uso analíticos e inteligência de preços
@@ -133,6 +148,10 @@ type UserService interface {
 	ListUsers(ctx context.Context) ([]domain.User, error)
 	UpdateUser(ctx context.Context, id uuid.UUID, name, email, phone, role string, isBlocked bool, newPassword string) (*domain.User, error)
 	DeleteUser(ctx context.Context, id uuid.UUID) (*DeleteUserResult, error)
+	FindByTelegramChatID(ctx context.Context, chatID int64) (*domain.User, error)
+	LinkTelegramByToken(ctx context.Context, token string, chatID int64, username string) (*domain.User, error)
+	CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID) (string, error)
+	UnlinkTelegram(ctx context.Context, userID uuid.UUID) error
 }
 
 // AuthService define os contratos para autenticação, setup inicial e validação de tokens

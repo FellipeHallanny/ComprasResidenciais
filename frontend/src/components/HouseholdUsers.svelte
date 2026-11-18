@@ -13,7 +13,10 @@
     X,
     Check,
     Shield,
-    Lock
+    Lock,
+    Send,
+    Unlink,
+    Copy
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
@@ -38,6 +41,12 @@
   let isSubmitting = $state(false);
   let feedbackMessage = $state('');
   let errorMessage = $state('');
+
+  // Telegram Link Modal State
+  let telegramModalUser = $state<User | null>(null);
+  let telegramToken = $state('');
+  let telegramLoading = $state(false);
+  let telegramCopied = $state(false);
 
   function startEdit(user: User) {
     editingUser = user;
@@ -79,42 +88,42 @@
           name: name.trim(),
           email: email.trim(),
           phone: phone.trim(),
-          role: role,
+          role,
           is_blocked: isBlocked,
           new_password: password.trim() ? password.trim() : undefined,
         });
-        feedbackMessage = `Morador "${name.trim()}" atualizado com sucesso!`;
+        feedbackMessage = 'Morador atualizado com sucesso.';
         cancelEdit();
       } else {
         // Modo Criação
-        await api.createUser(name.trim(), email.trim(), phone.trim(), password.trim(), role);
+        await api.createUser({
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          password: password.trim(),
+          role,
+        });
         name = '';
         email = '';
         phone = '';
         password = '';
         role = 'MEMBER';
-        feedbackMessage = 'Morador cadastrado com sucesso!';
+        feedbackMessage = 'Morador cadastrado com sucesso.';
       }
       onrefresh();
     } catch (err: any) {
-      errorMessage = err.message || 'Falha ao salvar dados do morador.';
+      errorMessage = err.message || 'Erro ao salvar morador.';
     } finally {
       isSubmitting = false;
     }
   }
 
   async function handleDeleteUser(user: User) {
-    if (!auth.isAdmin) {
-      alert('Apenas administradores podem remover ou bloquear moradores.');
+    if (!confirm(`Deseja realmente remover o morador "${user.name}"? Caso ele possua compras no histórico, o acesso será desativado para preservar os dados fiscais.`)) {
       return;
     }
-
-    if (user.id === auth.currentUser?.id) {
-      alert('Você não pode excluir sua própria conta de administrador.');
-      return;
-    }
-
-    if (!confirm(`Deseja remover ou desativar o morador "${user.name}"?`)) return;
+    errorMessage = '';
+    feedbackMessage = '';
 
     try {
       const res = await api.deleteUser(user.id);
@@ -125,6 +134,51 @@
       onrefresh();
     } catch (err: any) {
       errorMessage = err.message || 'Falha ao processar morador.';
+    }
+  }
+
+  async function openTelegramModal(user: User) {
+    telegramModalUser = user;
+    telegramToken = '';
+    telegramLoading = true;
+    telegramCopied = false;
+    errorMessage = '';
+    try {
+      const res = await api.generateTelegramToken(user.id);
+      telegramToken = res.token;
+    } catch (err: any) {
+      errorMessage = err.message || 'Falha ao gerar código de vinculação';
+      telegramModalUser = null;
+    } finally {
+      telegramLoading = false;
+    }
+  }
+
+  function closeTelegramModal() {
+    telegramModalUser = null;
+    telegramToken = '';
+    telegramCopied = false;
+  }
+
+  async function copyTelegramToken() {
+    if (!telegramToken) return;
+    try {
+      await navigator.clipboard.writeText(`/vincular ${telegramToken}`);
+      telegramCopied = true;
+      setTimeout(() => (telegramCopied = false), 2500);
+    } catch {
+      // fallback
+    }
+  }
+
+  async function handleUnlinkTelegram(user: User) {
+    if (!confirm(`Deseja realmente desvincular o Telegram de "${user.name}"?`)) return;
+    try {
+      await api.unlinkTelegram(user.id);
+      feedbackMessage = `Telegram de "${user.name}" desvinculado com sucesso.`;
+      onrefresh();
+    } catch (err: any) {
+      errorMessage = err.message || 'Falha ao desvincular Telegram';
     }
   }
 </script>
@@ -139,7 +193,7 @@
       <div>
         <h2 class="text-base sm:text-lg font-semibold text-white">Moradores da Residência</h2>
         <p class="text-xs text-slate-400 mt-0.5">
-          Gerencie os membros da casa responsáveis por registrar compras e acompanhar despesas
+          Gerencie os membros da casa responsáveis por registrar compras por cupom ou pelo Telegram
         </p>
       </div>
     </div>
@@ -263,36 +317,23 @@
           </div>
         </div>
 
-        {#if editingUser}
-          <div class="p-3 bg-[#090d16] border border-[#1b2234] rounded-lg">
-            <label class="flex items-center gap-2 text-xs text-slate-300 {(!auth.isAdmin || editingUser.id === auth.currentUser?.id) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}">
+        {#if editingUser && auth.isAdmin && editingUser.id !== auth.currentUser?.id}
+          <div class="pt-2">
+            <label class="flex items-center gap-2 cursor-pointer select-none">
               <input
                 type="checkbox"
                 bind:checked={isBlocked}
-                disabled={!auth.isAdmin || editingUser.id === auth.currentUser?.id}
-                class="rounded border-[#26334d] text-rose-500 bg-[#0e131f]"
+                class="rounded bg-[#090d16] border-[#1b2234] text-rose-500 focus:ring-rose-500/20"
               />
-              <span class="font-medium text-rose-300">Desativar este morador</span>
+              <span class="text-xs text-slate-300">Desativar acesso deste morador</span>
             </label>
-            {#if !auth.isAdmin}
-              <p class="text-[11px] text-amber-400/90 mt-1.5 flex items-center gap-1">
-                <ShieldAlert class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                Apenas administradores podem bloquear usuários.
-              </p>
-            {:else if editingUser.id === auth.currentUser?.id}
-              <p class="text-[11px] text-amber-400/90 mt-1.5 flex items-center gap-1">
-                <ShieldAlert class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                Você não pode bloquear seu próprio usuário administrador.
-              </p>
-            {:else}
-              <p class="text-[11px] text-slate-500 mt-1">
-                Moradores desativados não podem acessar o painel nem registrar novas compras.
-              </p>
-            {/if}
+            <p class="text-[11px] text-slate-500 mt-1">
+              Moradores bloqueados não podem acessar o sistema nem registrar notas pelo bot.
+            </p>
           </div>
         {/if}
 
-        <div class="flex gap-2">
+        <div class="flex items-center gap-2 pt-2">
           {#if editingUser}
             <button
               type="button"
@@ -359,6 +400,13 @@
                       </span>
                     {/if}
 
+                    {#if u.telegram_chat_id}
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20" title="Telegram vinculado">
+                        <Send class="w-3 h-3" aria-hidden="true" />
+                        <span>Telegram {u.telegram_username ? `@${u.telegram_username}` : 'Vinculado'}</span>
+                      </span>
+                    {/if}
+
                     {#if u.is_blocked}
                       <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-rose-500/10 text-rose-400 border border-rose-500/20">
                         <ShieldAlert class="w-3 h-3" aria-hidden="true" /> Inativo
@@ -384,6 +432,26 @@
               </div>
 
               <div class="flex items-center gap-1.5 shrink-0 ml-2">
+                {#if u.telegram_chat_id}
+                  <button
+                    onclick={() => handleUnlinkTelegram(u)}
+                    class="p-1.5 rounded-md bg-[#182030] hover:bg-rose-500/10 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus:outline-none"
+                    title="Desvincular Telegram"
+                    aria-label="Desvincular Telegram de {u.name}"
+                  >
+                    <Unlink class="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                {:else}
+                  <button
+                    onclick={() => openTelegramModal(u)}
+                    class="p-1.5 rounded-md bg-[#182030] hover:bg-sky-500/10 text-slate-400 hover:text-sky-400 transition-colors cursor-pointer focus:outline-none"
+                    title="Conectar ao Bot do Telegram"
+                    aria-label="Conectar Telegram para {u.name}"
+                  >
+                    <Send class="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                {/if}
+
                 <button
                   onclick={() => startEdit(u)}
                   class="p-1.5 rounded-md bg-[#182030] hover:bg-amber-500/10 text-slate-400 hover:text-amber-400 transition-colors cursor-pointer focus:outline-none"
@@ -411,3 +479,78 @@
     </div>
   </div>
 </div>
+
+<!-- Telegram Link Modal -->
+{#if telegramModalUser}
+  <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
+    <div class="bg-[#0e131f] border border-[#1b2234] rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl relative">
+      <div class="flex items-center justify-between pb-3 border-b border-[#1b2234]">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-400 flex items-center justify-center">
+            <Send class="w-4 h-4" aria-hidden="true" />
+          </div>
+          <h3 class="text-sm font-semibold text-white">Conectar Bot do Telegram</h3>
+        </div>
+        <button
+          onclick={closeTelegramModal}
+          class="text-slate-400 hover:text-slate-200 cursor-pointer p-1 rounded-md hover:bg-[#182030]"
+          aria-label="Fechar"
+        >
+          <X class="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div class="space-y-4 text-xs text-slate-300">
+        <p>
+          Vincule o Telegram de <strong class="text-white">{telegramModalUser.name}</strong> para enviar fotos de notas fiscais, PDFs e áudios diretamente pelo mensageiro.
+        </p>
+
+        {#if telegramLoading}
+          <div class="py-6 text-center text-slate-400">
+            <div class="w-5 h-5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin mx-auto mb-2" aria-hidden="true"></div>
+            <span>Gerando código seguro de vinculação…</span>
+          </div>
+        {:else if telegramToken}
+          <div class="p-4 bg-[#090d16] border border-sky-500/30 rounded-xl text-center space-y-2">
+            <span class="text-[11px] uppercase tracking-wider text-slate-400">Seu Código de 6 Dígitos</span>
+            <div class="text-3xl font-mono font-bold tracking-widest text-sky-400 select-all">
+              {telegramToken}
+            </div>
+            <p class="text-[11px] text-slate-500">Válido por 15 minutos</p>
+
+            <button
+              onclick={copyTelegramToken}
+              class="mt-2 w-full py-2 px-3 rounded-lg bg-[#141b29] hover:bg-sky-500/15 border border-[#212c42] hover:border-sky-500/40 text-sky-300 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              {#if telegramCopied}
+                <Check class="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                <span class="text-emerald-400 font-medium">Comando Copiado!</span>
+              {:else}
+                <Copy class="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Copiar Comando <code>/vincular {telegramToken}</code></span>
+              {/if}
+            </button>
+          </div>
+
+          <div class="bg-[#141b29] p-3.5 rounded-lg border border-[#212c42] space-y-2 text-[11px] text-slate-400 leading-relaxed">
+            <p class="font-medium text-slate-200">Como conectar:</p>
+            <ol class="list-decimal list-inside space-y-1">
+              <li>Abra o Telegram e inicie uma conversa com o bot da casa.</li>
+              <li>Envie o comando <strong class="text-sky-300 font-mono">/vincular {telegramToken}</strong> (ou apenas o código).</li>
+              <li>O bot confirmará a conexão e você já poderá enviar suas notas!</li>
+            </ol>
+          </div>
+        {/if}
+      </div>
+
+      <div class="flex justify-end pt-2">
+        <button
+          onclick={closeTelegramModal}
+          class="px-4 py-2 bg-[#141b29] hover:bg-[#1b2234] border border-[#212c42] rounded-lg text-slate-300 text-xs font-medium cursor-pointer transition-colors"
+        >
+          Concluir
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}

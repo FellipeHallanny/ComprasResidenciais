@@ -12,6 +12,7 @@ import (
 	_ "ComprasResidenciais/docs"
 	geminiAdapter "ComprasResidenciais/internal/adapters/ai/gemini"
 	httpHandler "ComprasResidenciais/internal/adapters/handlers/http"
+	telegramHandler "ComprasResidenciais/internal/adapters/handlers/telegram"
 	pgRepo "ComprasResidenciais/internal/adapters/repositories/postgres"
 	sefazAdapter "ComprasResidenciais/internal/adapters/sefaz"
 	"ComprasResidenciais/internal/config"
@@ -104,12 +105,12 @@ func main() {
 	// 4. Provedores de IA e Fiscais
 	var gemini *geminiAdapter.GeminiAdapter
 	if cfg.GeminiAPIKey != "" {
-		g, err := geminiAdapter.NewGeminiAdapter(ctx, cfg.GeminiAPIKey)
+		g, err := geminiAdapter.NewGeminiAdapter(ctx, cfg.GeminiAPIKey, cfg.GeminiModel)
 		if err != nil {
 			slog.Warn("Warning: failed to initialize Gemini adapter", "error", err)
 		} else {
 			gemini = g
-			slog.Info("Gemini Multimodal & Embeddings Adapter initialized.")
+			slog.Info("Gemini Multimodal & Embeddings Adapter initialized.", "model", cfg.GeminiModel)
 		}
 	} else {
 		slog.Info("Notice: GEMINI_API_KEY not set. Multimodal vision and semantic embeddings will be mock/disabled.")
@@ -138,7 +139,24 @@ func main() {
 	userService := services.NewUserService(userRepository)
 	authService := services.NewAuthService(userRepository, cfg.JWTSecret)
 
-	// 6. Adaptador HTTP Gin (Driving Adapter) instrumentado
+	// 6. Adaptador do Bot do Telegram (se configurado)
+	if cfg.TelegramBotToken != "" {
+		tgBot, err := telegramHandler.NewBotHandler(cfg.TelegramBotToken, purchaseService, userService, analyticsService)
+		if err != nil {
+			slog.Warn("Falha ao inicializar o Bot do Telegram", "error", err)
+		} else {
+			go func() {
+				if err := tgBot.Start(ctx); err != nil {
+					slog.Error("Erro na execução do Bot do Telegram", "error", err)
+				}
+			}()
+			slog.Info("Bot do Telegram iniciado em segundo plano com sucesso")
+		}
+	} else {
+		slog.Info("Notice: TELEGRAM_BOT_TOKEN não definido. Bot do Telegram desativado.")
+	}
+
+	// 7. Adaptador HTTP Gin (Driving Adapter) instrumentado
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Recovery())

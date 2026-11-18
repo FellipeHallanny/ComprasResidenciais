@@ -1,60 +1,92 @@
 ﻿import type {
   User,
+  LoginResponse,
+  AuthStatusResponse,
   Store,
   Purchase,
   CanonicalProduct,
-  CatalogItemView,
   PriceComparisonView,
   MonthlyPriceOscillation,
-  GlobalSummaryView
+  GlobalSummaryView,
+  CatalogItemView,
+  DeletePurchaseResponse,
+  DeletePurchaseItemResponse,
 } from '../types';
 import { auth } from './auth.svelte';
 
 const API_BASE = '/api/v1';
 
-async function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const headers = new Headers(init?.headers || {});
-  if (auth.token) {
-    headers.set('Authorization', `Bearer ${auth.token}`);
+async function handleResponse<T>(res: Response): Promise<T> {
+  if (res.status === 401) {
+    auth.logout();
+    throw new Error('Sessão expirada. Faça login novamente.');
   }
 
-  const res = await fetch(input, {
+  const contentType = res.headers.get('content-type');
+  const isJson = contentType && contentType.includes('application/json');
+
+  if (!res.ok) {
+    if (isJson) {
+      const err = await res.json();
+      throw new Error(err.error || `Erro HTTP ${res.status}`);
+    }
+    const text = await res.text();
+    throw new Error(text || `Erro HTTP ${res.status}`);
+  }
+
+  if (isJson) {
+    return res.json();
+  }
+  return {} as T;
+}
+
+function authHeaders(): HeadersInit {
+  const token = auth.token;
+  if (token) {
+    return {
+      Authorization: `Bearer ${token}`,
+    };
+  }
+  return {};
+}
+
+async function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  const authH = authHeaders() as Record<string, string>;
+  for (const [k, v] of Object.entries(authH)) {
+    headers.set(k, v);
+  }
+  return fetch(input, {
     ...init,
     headers,
   });
-
-  if (res.status === 401) {
-    // Se o token expirou ou usuário foi bloqueado, desconecta
-    auth.logout();
-  }
-
-  return res;
-}
-
-async function handleResponse<T>(res: Response): Promise<T> {
-  if (!res.ok) {
-    let errorMsg = `Erro ${res.status}: ${res.statusText}`;
-    try {
-      const errJson = await res.json();
-      if (errJson.error) {
-        errorMsg = errJson.error;
-      }
-    } catch {
-      // ignore
-    }
-    throw new Error(errorMsg);
-  }
-  return res.json();
 }
 
 export const api = {
-  // Health
-  checkHealth: async () => {
-    const res = await authFetch(`${API_BASE}/health`);
-    return handleResponse<{ status: string; timestamp: string }>(res);
+  // Auth
+  getAuthStatus: async (): Promise<AuthStatusResponse> => {
+    const res = await fetch(`${API_BASE}/auth/status`);
+    return handleResponse<AuthStatusResponse>(res);
   },
 
-  // Auth
+  setupInitialAdmin: async (name: string, email: string, password: string): Promise<LoginResponse> => {
+    const res = await fetch(`${API_BASE}/auth/setup-admin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, password }),
+    });
+    return handleResponse<LoginResponse>(res);
+  },
+
+  login: async (email: string, password: string): Promise<LoginResponse> => {
+    const res = await fetch(`${API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    return handleResponse<LoginResponse>(res);
+  },
+
   getMe: async (): Promise<User> => {
     const res = await authFetch(`${API_BASE}/auth/me`);
     return handleResponse<User>(res);
@@ -67,32 +99,41 @@ export const api = {
     return Array.isArray(data) ? data : [];
   },
 
-  createUser: async (name: string, email?: string, phone?: string, password?: string, role?: string): Promise<User> => {
-    const res = await authFetch(`${API_BASE}/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name,
+  createUser: async (
+    nameOrData: string | { name: string; email?: string; phone?: string; role: 'ADMIN' | 'MEMBER'; password?: string },
+    email?: string,
+    phone?: string,
+    password?: string,
+    role?: 'ADMIN' | 'MEMBER'
+  ): Promise<User> => {
+    let payload: { name: string; email: string; phone: string; role: string; password: string };
+    if (typeof nameOrData === 'object') {
+      payload = {
+        name: nameOrData.name,
+        email: nameOrData.email || '',
+        phone: nameOrData.phone || '',
+        role: nameOrData.role || 'MEMBER',
+        password: nameOrData.password || '',
+      };
+    } else {
+      payload = {
+        name: nameOrData,
         email: email || '',
         phone: phone || '',
         password: password || '',
         role: role || 'MEMBER',
-      }),
+      };
+    }
+
+    const res = await authFetch(`${API_BASE}/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     });
     return handleResponse<User>(res);
   },
 
-  updateUser: async (
-    id: string,
-    data: {
-      name: string;
-      email?: string;
-      phone?: string;
-      role?: string;
-      is_blocked?: boolean;
-      new_password?: string;
-    }
-  ): Promise<User> => {
+  updateUser: async (id: string, data: { name: string; email?: string; phone?: string; role: 'ADMIN' | 'MEMBER'; is_blocked?: boolean; new_password?: string }): Promise<User> => {
     const res = await authFetch(`${API_BASE}/users/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -113,6 +154,20 @@ export const api = {
       method: 'DELETE',
     });
     return handleResponse<{ action: string; message: string; user_id: string }>(res);
+  },
+
+  generateTelegramToken: async (id: string): Promise<{ token: string; expires_in_minutes: number; instructions: string }> => {
+    const res = await authFetch(`${API_BASE}/users/${id}/telegram-token`, {
+      method: 'POST',
+    });
+    return handleResponse<{ token: string; expires_in_minutes: number; instructions: string }>(res);
+  },
+
+  unlinkTelegram: async (id: string): Promise<{ message: string }> => {
+    const res = await authFetch(`${API_BASE}/users/${id}/telegram`, {
+      method: 'DELETE',
+    });
+    return handleResponse<{ message: string }>(res);
   },
 
   // Stores
@@ -152,7 +207,7 @@ export const api = {
   },
 
   // Purchases
-  getPurchases: async (limit = 50, offset = 0): Promise<Purchase[]> => {
+  getPurchases: async (limit = 20, offset = 0): Promise<Purchase[]> => {
     const res = await authFetch(`${API_BASE}/purchases?limit=${limit}&offset=${offset}`);
     const data = await handleResponse<Purchase[]>(res);
     return Array.isArray(data) ? data : [];
@@ -182,16 +237,16 @@ export const api = {
     return handleResponse<Purchase>(res);
   },
 
-  createManualPurchase: async (purchase: Partial<Purchase>): Promise<Purchase> => {
+  createManualPurchase: async (data: Partial<Purchase>): Promise<Purchase> => {
     const res = await authFetch(`${API_BASE}/purchases/manual`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(purchase),
+      body: JSON.stringify(data),
     });
     return handleResponse<Purchase>(res);
   },
 
-  confirmPurchase: async (id: string, purchase: Partial<Purchase>): Promise<Purchase> => {
+  confirmPurchase: async (id: string, purchase: Purchase | Partial<Purchase>): Promise<Purchase> => {
     const res = await authFetch(`${API_BASE}/purchases/${id}/confirm`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -200,7 +255,7 @@ export const api = {
     return handleResponse<Purchase>(res);
   },
 
-  updatePurchase: async (id: string, purchase: Partial<Purchase>): Promise<Purchase> => {
+  updatePurchase: async (id: string, purchase: Purchase | Partial<Purchase>): Promise<Purchase> => {
     const res = await authFetch(`${API_BASE}/purchases/${id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -209,7 +264,27 @@ export const api = {
     return handleResponse<Purchase>(res);
   },
 
-  // Analytics & Catalog
+  deletePurchase: async (id: string): Promise<DeletePurchaseResponse> => {
+    if (!id) {
+      throw new Error('ID da compra é obrigatório para exclusão.');
+    }
+    const res = await authFetch(`${API_BASE}/purchases/${id}`, {
+      method: 'DELETE',
+    });
+    return handleResponse<DeletePurchaseResponse>(res);
+  },
+
+  deletePurchaseItem: async (purchaseId: string, itemId: string): Promise<DeletePurchaseItemResponse> => {
+    if (!purchaseId || !itemId) {
+      throw new Error('ID da compra e ID do item são obrigatórios.');
+    }
+    const res = await authFetch(`${API_BASE}/purchases/${purchaseId}/items/${itemId}`, {
+      method: 'DELETE',
+    });
+    return handleResponse<DeletePurchaseItemResponse>(res);
+  },
+
+  // Analytics
   searchProducts: async (query: string): Promise<CanonicalProduct[]> => {
     const res = await authFetch(`${API_BASE}/analytics/search-products?q=${encodeURIComponent(query)}`);
     const data = await handleResponse<CanonicalProduct[]>(res);
@@ -232,26 +307,41 @@ export const api = {
     return handleResponse<MonthlyPriceOscillation>(res);
   },
 
+  getGlobalSummary: async (): Promise<GlobalSummaryView> => {
+    const res = await authFetch(`${API_BASE}/analytics/summary`);
+    return handleResponse<GlobalSummaryView>(res);
+  },
+
+  // Alias para retrocompatibilidade
   getSummary: async (): Promise<GlobalSummaryView> => {
     const res = await authFetch(`${API_BASE}/analytics/summary`);
     return handleResponse<GlobalSummaryView>(res);
   },
 
-  // Shopping List
-  sendShoppingListEmail: async (toEmail: string, subject: string, content: string): Promise<{ status: string; message: string }> => {
+  // Notificações / Lista de Compras
+  sendShoppingListEmail: async (toEmail: string, subjectOrItems: string | any[], text?: string): Promise<{ message: string }> => {
+    let listItems: any[] = [];
+    if (Array.isArray(subjectOrItems)) {
+      listItems = subjectOrItems;
+    } else {
+      listItems = [{ description: subjectOrItems, details: text || '' }];
+    }
+
     const res = await authFetch(`${API_BASE}/shopping-list/send-email`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to_email: toEmail, subject, content }),
+      body: JSON.stringify({ to_email: toEmail, list_items: listItems }),
     });
-    return handleResponse<{ status: string; message: string }>(res);
+    return handleResponse<{ message: string }>(res);
   },
 
-  // Admin / Reset
-  resetDatabase: async (): Promise<{ status: string; message: string }> => {
+  // Admin
+  resetDatabase: async (): Promise<{ message: string }> => {
     const res = await authFetch(`${API_BASE}/admin/reset-database`, {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: true }),
     });
-    return handleResponse<{ status: string; message: string }>(res);
+    return handleResponse<{ message: string }>(res);
   },
 };

@@ -137,6 +137,19 @@
     isPurchaseModalOpen = true;
   }
 
+  // When purchase is deleted by admin
+  function handlePurchaseDeleted(message?: string) {
+    refreshPurchases();
+    refreshStores();
+    if (selectedProduct) {
+      handleProductSelect(selectedProduct);
+    }
+    globalNotification = message || 'Compra excluída com sucesso pelo administrador!';
+    setTimeout(() => {
+      globalNotification = null;
+    }, 6000);
+  }
+
   // Reset database (Only Admin)
   async function handleResetDatabase() {
     if (!auth.isAdmin) {
@@ -308,6 +321,7 @@
           loading={loadingPurchases}
           onrefresh={refreshPurchases}
           oneditpurchase={handleEditPurchase}
+          ondeletepurchase={handlePurchaseDeleted}
         />
 
       {:else if activeTab === 'shopping-list'}
@@ -345,6 +359,7 @@
           editingPurchase = null;
         }}
         onsuccess={handlePurchaseSuccess}
+        ondeletepurchase={handlePurchaseDeleted}
       />
     {/if}
 

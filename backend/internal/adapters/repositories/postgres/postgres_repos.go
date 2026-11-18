@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"ComprasResidenciais/internal/core/domain"
@@ -105,6 +107,15 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		`ALTER TABLE household_users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'MEMBER';`,
 		`ALTER TABLE household_users ADD COLUMN IF NOT EXISTS phone VARCHAR(50) NOT NULL DEFAULT '';`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS household_users_email_idx ON household_users (email) WHERE email IS NOT NULL AND email <> '';`,
+		`ALTER TABLE household_users ADD COLUMN IF NOT EXISTS telegram_chat_id BIGINT;`,
+		`ALTER TABLE household_users ADD COLUMN IF NOT EXISTS telegram_username VARCHAR(100) NOT NULL DEFAULT '';`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS household_users_telegram_chat_id_idx ON household_users (telegram_chat_id) WHERE telegram_chat_id IS NOT NULL;`,
+		`CREATE TABLE IF NOT EXISTS telegram_link_tokens (
+		    token VARCHAR(10) PRIMARY KEY,
+		    user_id UUID NOT NULL REFERENCES household_users(id) ON DELETE CASCADE,
+		    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+		    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+		);`,
 	}
 
 	for _, m := range migrations {
@@ -133,38 +144,109 @@ func NewUserRepository(pool *pgxpool.Pool) ports.UserRepository {
 	return &userRepo{pool: pool}
 }
 
+func scanUserRow(row pgx.Row) (*domain.User, error) {
+	var u domain.User
+	var tgChatID *int64
+	var tgUsername string
+	err := row.Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &u.PasswordHash, &u.Role, &u.IsBlocked, &tgChatID, &tgUsername, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	u.TelegramChatID = tgChatID
+	u.TelegramUsername = tgUsername
+	return &u, nil
+}
+
 func (r *userRepo) Create(ctx context.Context, u *domain.User) error {
 	if u.Role == "" {
 		u.Role = domain.UserRoleMember
 	}
-	query := `INSERT INTO household_users (id, name, email, phone, password_hash, role, is_blocked, created_at, updated_at) 
-	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
-	_, err := r.pool.Exec(ctx, query, u.ID, u.Name, u.Email, u.Phone, u.PasswordHash, u.Role, u.IsBlocked, u.CreatedAt, u.UpdatedAt)
+	query := `INSERT INTO household_users (id, name, email, phone, password_hash, role, is_blocked, telegram_chat_id, telegram_username, created_at, updated_at) 
+	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`
+	_, err := r.pool.Exec(ctx, query, u.ID, u.Name, u.Email, u.Phone, u.PasswordHash, u.Role, u.IsBlocked, u.TelegramChatID, u.TelegramUsername, u.CreatedAt, u.UpdatedAt)
 	return err
 }
 
 func (r *userRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
-	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, created_at, updated_at FROM household_users WHERE id = $1`
-	var u domain.User
-	err := r.pool.QueryRow(ctx, query, id).Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &u.PasswordHash, &u.Role, &u.IsBlocked, &u.CreatedAt, &u.UpdatedAt)
-	if err != nil {
-		return nil, err
-	}
-	return &u, nil
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), created_at, updated_at FROM household_users WHERE id = $1`
+	return scanUserRow(r.pool.QueryRow(ctx, query, id))
 }
 
 func (r *userRepo) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
-	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, created_at, updated_at FROM household_users WHERE LOWER(email) = LOWER($1)`
-	var u domain.User
-	err := r.pool.QueryRow(ctx, query, email).Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &u.PasswordHash, &u.Role, &u.IsBlocked, &u.CreatedAt, &u.UpdatedAt)
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), created_at, updated_at FROM household_users WHERE LOWER(email) = LOWER($1)`
+	return scanUserRow(r.pool.QueryRow(ctx, query, email))
+}
+
+func (r *userRepo) FindByTelegramChatID(ctx context.Context, chatID int64) (*domain.User, error) {
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), created_at, updated_at FROM household_users WHERE telegram_chat_id = $1`
+	u, err := scanUserRow(r.pool.QueryRow(ctx, query, chatID))
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrUserNotFound
+		}
 		return nil, err
 	}
-	return &u, nil
+	return u, nil
+}
+
+func (r *userRepo) LinkTelegramChatID(ctx context.Context, userID uuid.UUID, chatID int64, username string) error {
+	query := `UPDATE household_users SET telegram_chat_id = $2, telegram_username = $3, updated_at = $4 WHERE id = $1`
+	res, err := r.pool.Exec(ctx, query, userID, chatID, username, time.Now())
+	if err != nil {
+		return err
+	}
+	if res.RowsAffected() == 0 {
+		return domain.ErrUserNotFound
+	}
+	return nil
+}
+
+func (r *userRepo) UnlinkTelegramChatID(ctx context.Context, userID uuid.UUID) error {
+	query := `UPDATE household_users SET telegram_chat_id = NULL, telegram_username = '', updated_at = $2 WHERE id = $1`
+	res, err := r.pool.Exec(ctx, query, userID, time.Now())
+	if err != nil {
+		return err
+	}
+	if res.RowsAffected() == 0 {
+		return domain.ErrUserNotFound
+	}
+	return nil
+}
+
+func (r *userRepo) CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID) (string, error) {
+	_, _ = r.pool.Exec(ctx, `DELETE FROM telegram_link_tokens WHERE user_id = $1 OR expires_at < $2`, userID, time.Now())
+
+	b := make([]byte, 3)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	token := fmt.Sprintf("%06d", (int(b[0])<<16|int(b[1])<<8|int(b[2]))%1000000)
+
+	expiresAt := time.Now().Add(15 * time.Minute)
+	query := `INSERT INTO telegram_link_tokens (token, user_id, expires_at) VALUES ($1, $2, $3)`
+	if _, err := r.pool.Exec(ctx, query, token, userID, expiresAt); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+func (r *userRepo) ValidateTelegramLinkToken(ctx context.Context, token string) (*domain.User, error) {
+	query := `SELECT user_id FROM telegram_link_tokens WHERE token = $1 AND expires_at > $2`
+	var userID uuid.UUID
+	err := r.pool.QueryRow(ctx, query, strings.TrimSpace(token), time.Now()).Scan(&userID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, errors.New("código de vinculação inválido ou expirado")
+		}
+		return nil, err
+	}
+
+	_, _ = r.pool.Exec(ctx, `DELETE FROM telegram_link_tokens WHERE token = $1`, token)
+	return r.GetByID(ctx, userID)
 }
 
 func (r *userRepo) ListAll(ctx context.Context) ([]domain.User, error) {
-	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, created_at, updated_at FROM household_users ORDER BY name ASC`
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), created_at, updated_at FROM household_users ORDER BY name ASC`
 	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
 		return nil, err
@@ -174,9 +256,13 @@ func (r *userRepo) ListAll(ctx context.Context) ([]domain.User, error) {
 	users := make([]domain.User, 0, 8)
 	for rows.Next() {
 		var u domain.User
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &u.PasswordHash, &u.Role, &u.IsBlocked, &u.CreatedAt, &u.UpdatedAt); err != nil {
+		var tgChatID *int64
+		var tgUsername string
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Phone, &u.PasswordHash, &u.Role, &u.IsBlocked, &tgChatID, &tgUsername, &u.CreatedAt, &u.UpdatedAt); err != nil {
 			return nil, err
 		}
+		u.TelegramChatID = tgChatID
+		u.TelegramUsername = tgUsername
 		users = append(users, u)
 	}
 	return users, nil
@@ -186,8 +272,8 @@ func (r *userRepo) Update(ctx context.Context, u *domain.User) error {
 	if u.Role == "" {
 		u.Role = domain.UserRoleMember
 	}
-	query := `UPDATE household_users SET name = $2, email = $3, phone = $4, password_hash = $5, role = $6, is_blocked = $7, updated_at = $8 WHERE id = $1`
-	res, err := r.pool.Exec(ctx, query, u.ID, u.Name, u.Email, u.Phone, u.PasswordHash, u.Role, u.IsBlocked, time.Now())
+	query := `UPDATE household_users SET name = $2, email = $3, phone = $4, password_hash = $5, role = $6, is_blocked = $7, telegram_chat_id = $8, telegram_username = $9, updated_at = $10 WHERE id = $1`
+	res, err := r.pool.Exec(ctx, query, u.ID, u.Name, u.Email, u.Phone, u.PasswordHash, u.Role, u.IsBlocked, u.TelegramChatID, u.TelegramUsername, time.Now())
 	if err != nil {
 		return err
 	}
@@ -647,6 +733,68 @@ func (r *purchaseRepo) ListPurchases(ctx context.Context, limit int, offset int)
 		purchases = append(purchases, p)
 	}
 	return purchases, nil
+}
+
+func (r *purchaseRepo) DeletePurchase(ctx context.Context, id uuid.UUID) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var exists bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM purchases WHERE id = $1)`, id).Scan(&exists)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return pgx.ErrNoRows
+	}
+
+	_, err = tx.Exec(ctx, `DELETE FROM purchase_items WHERE purchase_id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("failed to delete purchase items: %w", err)
+	}
+
+	_, err = tx.Exec(ctx, `DELETE FROM purchases WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("failed to delete purchase: %w", err)
+	}
+
+	return tx.Commit(ctx)
+}
+
+func (r *purchaseRepo) DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	res, err := tx.Exec(ctx, `DELETE FROM purchase_items WHERE id = $1 AND purchase_id = $2`, itemID, purchaseID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to delete purchase item: %w", err)
+	}
+	if res.RowsAffected() == 0 {
+		return nil, pgx.ErrNoRows
+	}
+
+	var newTotal float64
+	err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(total_price), 0.00) FROM purchase_items WHERE purchase_id = $1`, purchaseID).Scan(&newTotal)
+	if err != nil {
+		return nil, fmt.Errorf("failed to recalculate purchase total: %w", err)
+	}
+
+	_, err = tx.Exec(ctx, `UPDATE purchases SET total_amount = $1, updated_at = $2 WHERE id = $3`, newTotal, time.Now(), purchaseID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update purchase after item deletion: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	return r.GetPurchaseByID(ctx, purchaseID)
 }
 
 func (r *purchaseRepo) GetPriceComparison(ctx context.Context, canonicalProductID uuid.UUID) (*domain.PriceComparisonView, error) {

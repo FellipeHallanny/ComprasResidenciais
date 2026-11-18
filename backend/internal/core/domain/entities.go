@@ -24,15 +24,17 @@ const (
 // User representa um morador da residência responsável por compras.
 // Campos alinhados para minimizar bytes de padding e maximizar localidade de cache.
 type User struct {
-	CreatedAt    time.Time `json:"created_at"` // 24 bytes
-	UpdatedAt    time.Time `json:"updated_at"` // 24 bytes
-	ID           uuid.UUID `json:"id"`         // 16 bytes
-	Name         string    `json:"name"`       // 16 bytes
-	Email        string    `json:"email,omitempty"`
-	Phone        string    `json:"phone,omitempty"`
-	PasswordHash string    `json:"-"`
-	Role         string    `json:"role"`
-	IsBlocked    bool      `json:"is_blocked"` // 1 byte + 7 bytes trailing padding
+	CreatedAt        time.Time `json:"created_at"` // 24 bytes
+	UpdatedAt        time.Time `json:"updated_at"` // 24 bytes
+	ID               uuid.UUID `json:"id"`         // 16 bytes
+	Name             string    `json:"name"`       // 16 bytes
+	Email            string    `json:"email,omitempty"`
+	Phone            string    `json:"phone,omitempty"`
+	PasswordHash     string    `json:"-"`
+	Role             string    `json:"role"`
+	IsBlocked        bool      `json:"is_blocked"` // 1 byte + 7 bytes trailing padding
+	TelegramChatID   *int64    `json:"telegram_chat_id,omitempty"`
+	TelegramUsername string    `json:"telegram_username,omitempty"`
 }
 
 // LoginRequest representa a requisição de login por e-mail e senha
@@ -76,9 +78,11 @@ const (
 type PurchaseOrigin string
 
 const (
-	PurchaseOriginLLM    PurchaseOrigin = "LLM"
-	PurchaseOriginSefaz  PurchaseOrigin = "SEFAZ"
-	PurchaseOriginManual PurchaseOrigin = "MANUAL"
+	PurchaseOriginLLM      PurchaseOrigin = "LLM"
+	PurchaseOriginSefaz    PurchaseOrigin = "SEFAZ"
+	PurchaseOriginManual   PurchaseOrigin = "MANUAL"
+	PurchaseOriginVoice    PurchaseOrigin = "VOICE"
+	PurchaseOriginTelegram PurchaseOrigin = "TELEGRAM"
 )
 
 // Purchase representa a sessão ou nota fiscal de compra agrupada
@@ -176,6 +180,34 @@ func (item *PurchaseItem) NormalizeUnits() error {
 	return nil
 }
 
+type AudioIntentType string
+
+const (
+	AudioIntentPurchase     AudioIntentType = "PURCHASE"
+	AudioIntentShoppingList AudioIntentType = "SHOPPING_LIST"
+	AudioIntentUnknown      AudioIntentType = "UNKNOWN"
+)
+
+type ParsedAudioItem struct {
+	RawDescription string  `json:"raw_description"`
+	Quantity       float64 `json:"quantity"`
+	PackageSize    float64 `json:"package_size"`
+	PackageUnit    string  `json:"package_unit"`
+	TotalPrice     float64 `json:"total_price"`
+}
+
+type ParsedAudioIntent struct {
+	Intent            AudioIntentType   `json:"intent"`
+	StoreName         string            `json:"store_name,omitempty"`
+	DateMentioned     bool              `json:"date_mentioned"`
+	PurchasedAt       time.Time         `json:"purchased_at,omitempty"`
+	TotalAmount       float64           `json:"total_amount,omitempty"`
+	Items             []ParsedAudioItem `json:"items,omitempty"`
+	ShoppingListItems []string          `json:"shopping_list_items,omitempty"`
+	Transcript        string            `json:"transcript,omitempty"`
+	ClarificationNote string            `json:"clarification_note,omitempty"`
+}
+
 // ValidateFiscalKey valida se a chave de acesso da NF-e / NFC-e brasileira é válida:
 // 1. Deve conter exatamente 44 dígitos numéricos
 // 2. Não pode ser sequência trivial repetida (ex: todos zeros)
@@ -192,7 +224,7 @@ func ValidateFiscalKey(key string) bool {
 	for i := 0; i < len(key); i++ {
 		c := key[i]
 		if c >= '0' && c <= '9' {
-			if count == 44 {
+			if count >= 44 {
 				return false // Ultrapassou 44 dígitos
 			}
 			buf[count] = c

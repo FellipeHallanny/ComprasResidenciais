@@ -1,0 +1,575 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"ComprasResidenciais/internal/core/domain"
+	"ComprasResidenciais/internal/core/ports"
+
+	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+)
+
+var fiscalKeyRegex = regexp.MustCompile(`^[0-9]{44}$`)
+
+// BotHandler gerencia a interação do bot do Telegram com os serviços da aplicação
+type BotHandler struct {
+	bot              *tgbotapi.BotAPI
+	purchaseService  ports.PurchaseService
+	userService      ports.UserService
+	analyticsService ports.AnalyticsService
+	httpClient       *http.Client
+	pendingDrafts    sync.Map // chave: chatID (int64), valor: *domain.Purchase
+}
+
+// NewBotHandler cria uma nova instância do adaptador do Telegram
+func NewBotHandler(
+	token string,
+	purchaseService ports.PurchaseService,
+	userService ports.UserService,
+	analyticsService ports.AnalyticsService,
+) (*BotHandler, error) {
+	if strings.TrimSpace(token) == "" {
+		return nil, errors.New("telegram bot token is required")
+	}
+
+	// Transporte HTTP resiliente: desativa HTTP/2 forçado para evitar cancelamento de conexão (WSAECONNRESET) no Windows
+	// IdleConnTimeout reduzido para 10s para acompanhar o fechamento de sockets ociosos pelos servidores da api.telegram.org
+	customTransport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   15 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		MaxIdleConns:          50,
+		MaxIdleConnsPerHost:   10,
+		IdleConnTimeout:       10 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 45 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		ForceAttemptHTTP2:     false,
+	}
+
+	httpClient := &http.Client{
+		Timeout:   60 * time.Second, // Long-polling seguro
+		Transport: customTransport,
+	}
+
+	// Loop de retentativa para acomodar instabilidades temporárias de rede ao iniciar
+	var bot *tgbotapi.BotAPI
+	var lastErr error
+	for attempt := 1; attempt <= 4; attempt++ {
+		bot, lastErr = tgbotapi.NewBotAPIWithClient(token, tgbotapi.APIEndpoint, httpClient)
+		if lastErr == nil {
+			break
+		}
+		log.Printf("[Telegram Bot] Tentativa %d/4 de conexão falhou (%v). Retentando em 2 segundos...", attempt, lastErr)
+		time.Sleep(2 * time.Second)
+	}
+	if lastErr != nil {
+		return nil, fmt.Errorf("failed to initialize telegram bot after retries: %w", lastErr)
+	}
+
+	return &BotHandler{
+		bot:              bot,
+		purchaseService:  purchaseService,
+		userService:      userService,
+		analyticsService: analyticsService,
+		httpClient:       httpClient,
+	}, nil
+}
+
+// Start inicia o loop de Long Polling do bot escutando atualizações até o cancelamento do context
+func (b *BotHandler) Start(ctx context.Context) error {
+	log.Printf("[Telegram Bot] Conectado com sucesso como @%s", b.bot.Self.UserName)
+
+	u := tgbotapi.NewUpdate(0)
+	u.Timeout = 20
+
+	updates := b.bot.GetUpdatesChan(u)
+
+	for {
+		select {
+		case <-ctx.Done():
+			log.Println("[Telegram Bot] Encerrando serviço de polling do Telegram...")
+			b.bot.StopReceivingUpdates()
+			return nil
+		case update, ok := <-updates:
+			if !ok {
+				return nil
+			}
+			go b.handleUpdate(ctx, update)
+		}
+	}
+}
+
+func (b *BotHandler) handleUpdate(ctx context.Context, update tgbotapi.Update) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[Telegram Bot] Recovered from panic: %v", r)
+		}
+	}()
+
+	// 1. Tratamento de Callbacks de Botões Inline
+	if update.CallbackQuery != nil {
+		b.handleCallbackQuery(ctx, update.CallbackQuery)
+		return
+	}
+
+	// 2. Mensagens comuns
+	if update.Message == nil {
+		return
+	}
+
+	chatID := update.Message.Chat.ID
+	userName := update.Message.From.UserName
+
+	// 2.1 Comandos Slash
+	if update.Message.IsCommand() {
+		switch update.Message.Command() {
+		case "start":
+			b.handleStart(chatID, userName)
+		case "vincular":
+			b.handleLink(ctx, chatID, userName, update.Message.CommandArguments())
+		case "status":
+			b.handleStatus(ctx, chatID)
+		case "resumo":
+			b.handleSummary(ctx, chatID)
+		case "ajuda", "help":
+			b.handleHelp(chatID)
+		default:
+			b.reply(chatID, "Comando não reconhecido. Use /ajuda para ver as opções disponíveis.")
+		}
+		return
+	}
+
+	// 2.2 Verificação de Autenticação / Vinculação para operações de dados
+	user, err := b.userService.FindByTelegramChatID(ctx, chatID)
+	if err != nil || user == nil {
+		msg := "⚠️ Sua conta do Telegram ainda não está vinculada ao sistema Compras Residenciais.\n\n" +
+			"Para vincular:\n" +
+			"1. Acesse o sistema web na aba **Moradores**\n" +
+			"2. Clique em **Conectar Telegram** no seu usuário\n" +
+			"3. Copie o código de 6 dígitos e envie aqui:\n" +
+			"`/vincular <codigo>` (ex: `/vincular 123456`)"
+		b.replyMarkdown(chatID, msg)
+		return
+	}
+
+	// 2.3 Tratamento de Fotos (Nota Fiscal / Cupom)
+	if len(update.Message.Photo) > 0 {
+		b.handlePhoto(ctx, chatID, user, update.Message.Photo)
+		return
+	}
+
+	// 2.4 Tratamento de Documentos (PDF de Cupom Fiscal)
+	if update.Message.Document != nil {
+		b.handleDocument(ctx, chatID, user, update.Message.Document)
+		return
+	}
+
+	// 2.5 Tratamento de Mensagem de Voz / Áudio (Intenção de compras por voz)
+	if update.Message.Voice != nil {
+		b.handleVoice(ctx, chatID, user, update.Message.Voice.FileID, "audio/ogg")
+		return
+	}
+	if update.Message.Audio != nil {
+		mime := update.Message.Audio.MimeType
+		if mime == "" {
+			mime = "audio/mpeg"
+		}
+		b.handleVoice(ctx, chatID, user, update.Message.Audio.FileID, mime)
+		return
+	}
+
+	// 2.6 Tratamento de Texto: Chave de Acesso Fiscal (44 dígitos)
+	trimmedText := strings.TrimSpace(update.Message.Text)
+	if fiscalKeyRegex.MatchString(trimmedText) {
+		b.handleFiscalKey(ctx, chatID, user, trimmedText)
+		return
+	}
+
+	// Se não for nenhum dos formatos suportados
+	b.reply(chatID, "Recebi sua mensagem! Para cadastrar compras, envie uma foto da nota fiscal, um PDF, a chave de 44 dígitos ou um áudio de voz descrevendo o que comprou.")
+}
+
+func (b *BotHandler) handleStart(chatID int64, username string) {
+	msg := fmt.Sprintf("Olá, @%s! 👋\n\nSou o assistente inteligente de **Compras Residenciais**.\n\n"+
+		"Posso te ajudar a registrar gastos rapidamente:\n"+
+		"📸 Envie uma **foto** da nota fiscal ou cupom\n"+
+		"📄 Envie um arquivo **PDF** de cupom fiscal\n"+
+		"🎙️ Envie um **áudio de voz** (ex: *\"Comprei 2 quilos de carne por 50 reais\"*)\n"+
+		"🔢 Envie a **chave de acesso de 44 dígitos**\n\n"+
+		"Para começar, vincule sua conta com `/vincular <código>` gerado na aba Moradores do sistema.", username)
+	b.replyMarkdown(chatID, msg)
+}
+
+func (b *BotHandler) handleLink(ctx context.Context, chatID int64, username string, args string) {
+	token := strings.TrimSpace(args)
+	if token == "" {
+		b.reply(chatID, "Por favor informe o código de 6 dígitos. Exemplo: /vincular 123456")
+		return
+	}
+
+	user, err := b.userService.LinkTelegramByToken(ctx, token, chatID, username)
+	if err != nil {
+		b.reply(chatID, "❌ Código inválido ou expirado. Gere um novo código na aba Moradores do sistema web.")
+		return
+	}
+
+	b.reply(chatID, fmt.Sprintf("✅ Sucesso! O Telegram foi vinculado ao morador: %s.", user.Name))
+}
+
+func (b *BotHandler) handleStatus(ctx context.Context, chatID int64) {
+	user, err := b.userService.FindByTelegramChatID(ctx, chatID)
+	if err != nil || user == nil {
+		b.reply(chatID, "⚠️ Conta não vinculada. Envie /vincular <codigo>.")
+		return
+	}
+
+	msg := fmt.Sprintf("👤 **Status da Conta**\n\n"+
+		"• Morador: **%s**\n"+
+		"• Perfil: **%s**\n"+
+		"• Telegram ID: `%d`\n"+
+		"• Status: Conectado e pronto para registrar compras!",
+		user.Name, user.Role, chatID)
+	b.replyMarkdown(chatID, msg)
+}
+
+func (b *BotHandler) handleSummary(ctx context.Context, chatID int64) {
+	summary, err := b.analyticsService.GetGlobalSummary(ctx, time.Now())
+	if err != nil {
+		b.reply(chatID, "❌ Não foi possível carregar o resumo financeiro no momento.")
+		return
+	}
+
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("📊 **Resumo de Gastos do Mês**\n\n"))
+	sb.WriteString(fmt.Sprintf("💰 Total Acumulado: **R$ %.2f**\n\n", summary.CurrentMonthTotal))
+
+	if len(summary.SpendingByUser) > 0 {
+		sb.WriteString("👥 **Gastos por Morador:**\n")
+		for userName, totalSpent := range summary.SpendingByUser {
+			percentage := 0.0
+			if summary.CurrentMonthTotal > 0 {
+				percentage = (totalSpent / summary.CurrentMonthTotal) * 100
+			}
+			sb.WriteString(fmt.Sprintf("• %s: R$ %.2f (%.1f%%)\n", userName, totalSpent, percentage))
+		}
+		sb.WriteString("\n")
+	}
+
+	if len(summary.TopStores) > 0 {
+		sb.WriteString("🛒 **Top Mercados:**\n")
+		for i, s := range summary.TopStores {
+			if i >= 3 {
+				break
+			}
+			sb.WriteString(fmt.Sprintf("• %s: R$ %.2f\n", s.StoreName, s.TotalSpent))
+		}
+	}
+
+	b.replyMarkdown(chatID, sb.String())
+}
+
+func (b *BotHandler) handleHelp(chatID int64) {
+	msg := "📖 **Comandos Disponíveis:**\n\n" +
+		"/start - Apresentação inicial\n" +
+		"/vincular <código> - Conectar sua conta do sistema\n" +
+		"/status - Ver morador atualmente conectado\n" +
+		"/resumo - Exibir gastos e estatísticas do mês\n" +
+		"/ajuda - Mostra esta mensagem de ajuda\n\n" +
+		"Para enviar notas fiscais, basta mandar a foto, PDF, chave de 44 dígitos ou gravar um áudio!"
+	b.replyMarkdown(chatID, msg)
+}
+
+func (b *BotHandler) handlePhoto(ctx context.Context, chatID int64, user *domain.User, photos []tgbotapi.PhotoSize) {
+	b.reply(chatID, "⏳ Processando imagem da nota fiscal com Inteligência Artificial...")
+
+	bestPhoto := photos[len(photos)-1]
+	fileBytes, err := b.downloadFile(bestPhoto.FileID)
+	if err != nil {
+		log.Printf("[Telegram Bot] Erro ao baixar foto: %v", err)
+		b.reply(chatID, fmt.Sprintf("❌ Erro ao baixar foto: %v", err))
+		return
+	}
+
+	purchase, err := b.purchaseService.ProcessReceiptFile(ctx, fileBytes, "image/jpeg")
+	if err != nil {
+		log.Printf("[Telegram Bot] Erro ao processar nota via Gemini: %v", err)
+		b.reply(chatID, "❌ Não foi possível reconhecer os itens da nota. Verifique se a foto está nítida e bem iluminada.")
+		return
+	}
+
+	purchase.UserID = user.ID
+	b.sendPurchasePreview(chatID, purchase)
+}
+
+func (b *BotHandler) handleDocument(ctx context.Context, chatID int64, user *domain.User, doc *tgbotapi.Document) {
+	mime := doc.MimeType
+	if !strings.HasPrefix(mime, "image/") && mime != "application/pdf" {
+		b.reply(chatID, "⚠️ Por favor envie notas fiscais em formato PDF ou imagens (JPG/PNG).")
+		return
+	}
+
+	b.reply(chatID, "⏳ Analisando documento fiscal...")
+
+	fileBytes, err := b.downloadFile(doc.FileID)
+	if err != nil {
+		log.Printf("[Telegram Bot] Erro ao baixar documento: %v", err)
+		b.reply(chatID, fmt.Sprintf("❌ Erro ao baixar arquivo: %v", err))
+		return
+	}
+
+	purchase, err := b.purchaseService.ProcessReceiptFile(ctx, fileBytes, mime)
+	if err != nil {
+		log.Printf("[Telegram Bot] Erro ao processar documento: %v", err)
+		b.reply(chatID, "❌ Não foi possível extrair os dados do documento. Certifique-se de que é um cupom legível.")
+		return
+	}
+
+	purchase.UserID = user.ID
+	b.sendPurchasePreview(chatID, purchase)
+}
+
+func (b *BotHandler) handleVoice(ctx context.Context, chatID int64, user *domain.User, fileID string, mimeType string) {
+	b.reply(chatID, "🎙️ Ouvindo e processando seu áudio...")
+
+	fileBytes, err := b.downloadFile(fileID)
+	if err != nil {
+		log.Printf("[Telegram Bot] Erro ao baixar áudio (%s): %v", fileID, err)
+		b.reply(chatID, fmt.Sprintf("❌ Erro ao baixar áudio do Telegram: %v", err))
+		return
+	}
+
+	purchase, intent, err := b.purchaseService.ProcessAudioPurchase(ctx, fileBytes, mimeType)
+	if err != nil {
+		log.Printf("[Telegram Bot] Erro ao processar áudio: %v", err)
+		b.reply(chatID, fmt.Sprintf("❌ Não consegui processar o áudio com IA: %v", err))
+		return
+	}
+
+	if intent == nil {
+		b.reply(chatID, "Não foi possível interpretar o áudio.")
+		return
+	}
+
+	switch intent.Intent {
+	case domain.AudioIntentPurchase:
+		if purchase == nil || len(purchase.Items) == 0 {
+			b.reply(chatID, "Identifiquei que era uma compra, mas não compreendi os produtos específicos. Tente dizer: 'Comprei 2kg de carne por 50 reais'.")
+			return
+		}
+
+		purchase.UserID = user.ID
+		msg := fmt.Sprintf("📝 **Áudio Interpretado:**\n_\"%s\"_\n\n", intent.Transcript)
+		b.replyMarkdown(chatID, msg)
+		b.sendPurchasePreview(chatID, purchase)
+
+	case domain.AudioIntentShoppingList:
+		var sb strings.Builder
+		sb.WriteString("📋 **Itens identificados para a Lista de Compras:**\n\n")
+		for _, it := range intent.ShoppingListItems {
+			sb.WriteString(fmt.Sprintf("• %s\n", it))
+		}
+		sb.WriteString("\n_Dica: Acesse a lista no sistema web para conferir os itens salvos._")
+		b.replyMarkdown(chatID, sb.String())
+
+	default:
+		b.reply(chatID, fmt.Sprintf("Ouvi seu áudio: \"%s\", mas não identifiquei intenção de compras. Você pode dizer compras realizadas ou itens que precisa comprar.", intent.Transcript))
+	}
+}
+
+func (b *BotHandler) handleFiscalKey(ctx context.Context, chatID int64, user *domain.User, key string) {
+	b.reply(chatID, fmt.Sprintf("🔎 Consultando nota com chave de acesso `%s`...", key))
+
+	purchase, err := b.purchaseService.ProcessFiscalKey(ctx, key)
+	if err != nil {
+		log.Printf("[Telegram Bot] Erro ao consultar chave fiscal: %v", err)
+		b.reply(chatID, fmt.Sprintf("❌ Erro ao consultar nota fiscal: %v", err))
+		return
+	}
+
+	purchase.UserID = user.ID
+	confirmed, err := b.purchaseService.ConfirmPurchase(ctx, purchase)
+	if err != nil {
+		log.Printf("[Telegram Bot] Erro ao confirmar compra fiscal: %v", err)
+		b.reply(chatID, fmt.Sprintf("❌ Erro ao confirmar compra: %v", err))
+		return
+	}
+
+	b.reply(chatID, fmt.Sprintf("🎉 Compra salva com sucesso!\nValor total: R$ %.2f", confirmed.TotalAmount))
+}
+
+func (b *BotHandler) sendPurchasePreview(chatID int64, purchase *domain.Purchase) {
+	b.pendingDrafts.Store(chatID, purchase)
+
+	var sb strings.Builder
+	sb.WriteString("🧾 **Nota Fiscal Identificada**\n\n")
+	sb.WriteString(fmt.Sprintf("📅 Data: **%s**\n", purchase.PurchasedAt.Format("02/01/2006 15:04")))
+	sb.WriteString(fmt.Sprintf("💰 Total: **R$ %.2f**\n\n", purchase.TotalAmount))
+
+	sb.WriteString(fmt.Sprintf("📦 **Itens (%d):**\n", len(purchase.Items)))
+	limit := 5
+	if len(purchase.Items) < limit {
+		limit = len(purchase.Items)
+	}
+	for i := 0; i < limit; i++ {
+		it := purchase.Items[i]
+		unit := it.PackageUnit
+		if unit == "" {
+			unit = "un"
+		}
+		sb.WriteString(fmt.Sprintf("• %s (x%.1f %s) - R$ %.2f\n", it.RawDescription, it.Quantity, unit, it.TotalPrice))
+	}
+	if len(purchase.Items) > limit {
+		sb.WriteString(fmt.Sprintf("... e mais %d item(ns).\n", len(purchase.Items)-limit))
+	}
+
+	confirmBtn := tgbotapi.NewInlineKeyboardButtonData("✅ Confirmar Compra", "confirm_purchase")
+	viewAllBtn := tgbotapi.NewInlineKeyboardButtonData("🔍 Ver Todos", "view_items")
+	cancelBtn := tgbotapi.NewInlineKeyboardButtonData("❌ Cancelar", "cancel_purchase")
+
+	keyboard := tgbotapi.NewInlineKeyboardMarkup(
+		tgbotapi.NewInlineKeyboardRow(confirmBtn),
+		tgbotapi.NewInlineKeyboardRow(viewAllBtn, cancelBtn),
+	)
+
+	msg := tgbotapi.NewMessage(chatID, sb.String())
+	msg.ParseMode = "Markdown"
+	msg.ReplyMarkup = keyboard
+
+	_, _ = b.bot.Send(msg)
+}
+
+func (b *BotHandler) handleCallbackQuery(ctx context.Context, query *tgbotapi.CallbackQuery) {
+	chatID := query.Message.Chat.ID
+	data := query.Data
+
+	callback := tgbotapi.NewCallback(query.ID, "")
+	_, _ = b.bot.Request(callback)
+
+	val, ok := b.pendingDrafts.Load(chatID)
+	if !ok || val == nil {
+		b.reply(chatID, "⚠️ Não há nenhuma compra pendente de confirmação no momento.")
+		return
+	}
+	draft := val.(*domain.Purchase)
+
+	switch data {
+	case "confirm_purchase":
+		user, err := b.userService.FindByTelegramChatID(ctx, chatID)
+		if err != nil || user == nil {
+			b.reply(chatID, "❌ Usuário não autenticado.")
+			return
+		}
+
+		draft.UserID = user.ID
+		confirmed, err := b.purchaseService.ConfirmPurchase(ctx, draft)
+		if err != nil {
+			log.Printf("[Telegram Bot] Falha ao confirmar compra: %v", err)
+			b.reply(chatID, fmt.Sprintf("❌ Erro ao salvar compra no sistema: %v", err))
+			return
+		}
+
+		b.pendingDrafts.Delete(chatID)
+
+		editMsg := tgbotapi.NewEditMessageReplyMarkup(chatID, query.Message.MessageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
+		_, _ = b.bot.Send(editMsg)
+
+		b.reply(chatID, fmt.Sprintf("🎉 Compra salva com sucesso! (Total R$ %.2f)", confirmed.TotalAmount))
+
+	case "view_items":
+		var sb strings.Builder
+		sb.WriteString("📋 **Lista Completa de Itens:**\n\n")
+		for i, it := range draft.Items {
+			unit := it.PackageUnit
+			if unit == "" {
+				unit = "un"
+			}
+			sb.WriteString(fmt.Sprintf("%d. %s\n   Qtd: %.1f %s | R$ %.2f\n", i+1, it.RawDescription, it.Quantity, unit, it.TotalPrice))
+		}
+		b.replyMarkdown(chatID, sb.String())
+
+	case "cancel_purchase":
+		b.pendingDrafts.Delete(chatID)
+		editMsg := tgbotapi.NewEditMessageText(chatID, query.Message.MessageID, "❌ Compra cancelada e descartada.")
+		_, _ = b.bot.Send(editMsg)
+	}
+}
+
+// downloadFile baixa arquivos do Telegram com retentativas automáticas e reconexão resiliente
+func (b *BotHandler) downloadFile(fileID string) ([]byte, error) {
+	var lastErr error
+
+	for attempt := 1; attempt <= 3; attempt++ {
+		tgFile, err := b.bot.GetFile(tgbotapi.FileConfig{FileID: fileID})
+		if err != nil {
+			lastErr = fmt.Errorf("bot.GetFile (tentativa %d/3): %w", attempt, err)
+			log.Printf("[Telegram Bot] %v. Retentando em 1s...", lastErr)
+			time.Sleep(1 * time.Second)
+			continue
+		}
+
+		if tgFile.FilePath == "" {
+			return nil, fmt.Errorf("telegram retornou caminho vazio para o arquivo %s", fileID)
+		}
+
+		fileURL := tgFile.Link(b.bot.Token)
+
+		req, err := http.NewRequest(http.MethodGet, fileURL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("erro ao montar requisição: %w", err)
+		}
+		req.Header.Set("User-Agent", "ComprasResidenciaisBot/1.0")
+
+		resp, err := b.httpClient.Do(req)
+		if err != nil {
+			lastErr = fmt.Errorf("httpClient.Do (tentativa %d/3): %w", attempt, err)
+			log.Printf("[Telegram Bot] %v. Retentando em 1s...", lastErr)
+			time.Sleep(1 * time.Second)
+			continue
+		}
+
+		if resp.StatusCode != http.StatusOK {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+			_ = resp.Body.Close()
+			lastErr = fmt.Errorf("telegram HTTP %d: %s", resp.StatusCode, string(body))
+			log.Printf("[Telegram Bot] %v. Retentando em 1s...", lastErr)
+			time.Sleep(1 * time.Second)
+			continue
+		}
+
+		data, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			lastErr = fmt.Errorf("erro ao ler resposta (tentativa %d/3): %w", attempt, err)
+			time.Sleep(1 * time.Second)
+			continue
+		}
+
+		return data, nil
+	}
+
+	return nil, fmt.Errorf("todas as 3 tentativas falharam: %w", lastErr)
+}
+
+func (b *BotHandler) reply(chatID int64, text string) {
+	msg := tgbotapi.NewMessage(chatID, text)
+	_, _ = b.bot.Send(msg)
+}
+
+func (b *BotHandler) replyMarkdown(chatID int64, text string) {
+	msg := tgbotapi.NewMessage(chatID, text)
+	msg.ParseMode = "Markdown"
+	_, _ = b.bot.Send(msg)
+}

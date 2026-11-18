@@ -143,6 +143,8 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			protected.POST("/users", h.createUser)
 			protected.PUT("/users/:id", h.updateUser)
 			protected.DELETE("/users/:id", RequireAdminMiddleware(), h.deleteUser)
+			protected.POST("/users/:id/telegram-token", h.generateTelegramToken)
+			protected.DELETE("/users/:id/telegram", h.unlinkTelegram)
 
 			// Estabelecimentos
 			protected.GET("/stores", h.listStores)
@@ -154,6 +156,8 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			protected.GET("/purchases", h.listPurchases)
 			protected.GET("/purchases/:id", h.getPurchase)
 			protected.PUT("/purchases/:id", RequireAdminMiddleware(), h.updatePurchase)
+			protected.DELETE("/purchases/:id", RequireAdminMiddleware(), h.deletePurchase)
+			protected.DELETE("/purchases/:id/items/:itemId", RequireAdminMiddleware(), h.deletePurchaseItem)
 			protected.POST("/purchases/upload", RateLimitMiddleware(uploadLimiter, "upload"), h.uploadReceipt)
 			protected.POST("/purchases/sefaz", h.processFiscalKey)
 			protected.POST("/purchases/manual", h.createManualPurchase)
@@ -417,6 +421,72 @@ func (h *HTTPHandler) deleteUser(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, result)
+}
+
+// @Summary      Gerar código de vinculação do Telegram
+// @Description  Gera código numérico de 6 dígitos temporário (15 min) para vincular ao Bot do Telegram
+// @Tags         Users
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "ID do usuário (UUID)"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  ErrorResponse
+// @Failure      403  {object}  ErrorResponse
+// @Failure      500  {object}  ErrorResponse
+// @Router       /users/{id}/telegram-token [post]
+func (h *HTTPHandler) generateTelegramToken(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "formato de id inválido"})
+		return
+	}
+
+	caller, exists := c.Get("user")
+	if exists {
+		if u, ok := caller.(*domain.User); ok && u.Role != domain.UserRoleAdmin && u.ID != id {
+			c.JSON(http.StatusForbidden, gin.H{"error": "você só pode gerar código para seu próprio usuário"})
+			return
+		}
+	}
+
+	token, err := h.userService.CreateTelegramLinkToken(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"token":              token,
+		"expires_in_minutes": 15,
+		"instructions":       "No Telegram, envie para o bot o comando: /vincular " + token,
+	})
+}
+
+// @Summary      Desvincular Telegram
+// @Description  Remove a vinculação do Telegram da conta do morador
+// @Tags         Users
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "ID do usuário (UUID)"
+// @Success      200  {object}  MessageResponse
+// @Failure      400  {object}  ErrorResponse
+// @Failure      500  {object}  ErrorResponse
+// @Router       /users/{id}/telegram [delete]
+func (h *HTTPHandler) unlinkTelegram(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "formato de id inválido"})
+		return
+	}
+
+	if err := h.userService.UnlinkTelegram(c.Request.Context(), id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, MessageResponse{Message: "Telegram desvinculado com sucesso"})
 }
 
 // @Summary      Listar estabelecimentos
@@ -793,6 +863,96 @@ func (h *HTTPHandler) updatePurchase(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, updated)
+}
+
+// @Summary      Excluir compra
+// @Description  Exclui permanentemente uma compra e todos os seus itens (Requer privilégio de ADMIN)
+// @Tags         Purchases
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id   path      string  true  "ID da compra (UUID)"
+// @Success      200  {object}  map[string]interface{}
+// @Failure      400  {object}  ErrorResponse
+// @Failure      401  {object}  ErrorResponse
+// @Failure      403  {object}  ErrorResponse
+// @Failure      404  {object}  ErrorResponse
+// @Failure      500  {object}  ErrorResponse
+// @Router       /purchases/{id} [delete]
+func (h *HTTPHandler) deletePurchase(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "formato de id de compra inválido"})
+		return
+	}
+
+	err = h.purchaseService.DeletePurchase(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, domain.ErrPurchaseNotFound) || strings.Contains(err.Error(), "não encontrada") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "compra não encontrada"})
+			return
+		}
+		observability.ErrorsTotal.WithLabelValues("purchase").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao excluir compra", slog.String("purchase_id", idStr), slog.Any("error", err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "falha ao excluir compra"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "compra excluída com sucesso",
+		"id":      idStr,
+	})
+}
+
+// @Summary      Excluir item da compra
+// @Description  Exclui um item específico de uma compra e recalcula o valor total da nota (Requer privilégio de ADMIN)
+// @Tags         Purchases
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id      path      string  true  "ID da compra (UUID)"
+// @Param        itemId  path      string  true  "ID do item da compra (UUID)"
+// @Success      200     {object}  map[string]interface{}
+// @Failure      400     {object}  ErrorResponse
+// @Failure      401     {object}  ErrorResponse
+// @Failure      403     {object}  ErrorResponse
+// @Failure      404     {object}  ErrorResponse
+// @Failure      500     {object}  ErrorResponse
+// @Router       /purchases/{id}/items/{itemId} [delete]
+func (h *HTTPHandler) deletePurchaseItem(c *gin.Context) {
+	purchaseIDStr := c.Param("id")
+	purchaseID, err := uuid.Parse(purchaseIDStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "formato de id de compra inválido"})
+		return
+	}
+
+	itemIDStr := c.Param("itemId")
+	itemID, err := uuid.Parse(itemIDStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "formato de id de item inválido"})
+		return
+	}
+
+	updatedPurchase, err := h.purchaseService.DeletePurchaseItem(c.Request.Context(), purchaseID, itemID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, domain.ErrPurchaseNotFound) || strings.Contains(err.Error(), "não encontrada") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "item ou compra não encontrados"})
+			return
+		}
+		observability.ErrorsTotal.WithLabelValues("purchase").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao excluir item da compra",
+			slog.String("purchase_id", purchaseIDStr),
+			slog.String("item_id", itemIDStr),
+			slog.Any("error", err),
+		)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "falha ao excluir item da compra"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":  "item excluído com sucesso",
+		"purchase": updatedPurchase,
+	})
 }
 
 // @Summary      Cadastrar compra manual

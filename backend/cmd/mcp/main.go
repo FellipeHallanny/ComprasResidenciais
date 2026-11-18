@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"log"
-	"os"
-	"os/signal"
-	"syscall"
+	"time"
 
 	geminiAdapter "ComprasResidenciais/internal/adapters/ai/gemini"
 	mcpServer "ComprasResidenciais/internal/adapters/handlers/mcp"
@@ -15,27 +13,38 @@ import (
 	"ComprasResidenciais/internal/core/ports"
 	"ComprasResidenciais/internal/core/services"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	pgxvec "github.com/pgvector/pgvector-go/pgx"
 )
 
 func main() {
 	cfg := config.LoadConfig()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx := context.Background()
 
-	// 1. Conexão com o banco de dados
+	// 1. Conexão com o Banco de Dados
 	poolConfig, err := pgxpool.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("Unable to parse DATABASE_URL: %v", err)
 	}
 	poolConfig.MaxConns = 10
+	poolConfig.MinConns = 2
+	poolConfig.MaxConnLifetime = 1 * time.Hour
+	poolConfig.ConnConfig.ConnectTimeout = 5 * time.Second
+
+	poolConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		return pgxvec.RegisterTypes(ctx, conn)
+	}
+
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
-		log.Fatalf("Unable to connect to database: %v", err)
+		log.Fatalf("Unable to connect to database pool: %v", err)
 	}
 	defer pool.Close()
 
-	_ = pgRepo.RegisterPgvectorType(ctx, pool)
+	if err := pool.Ping(ctx); err != nil {
+		log.Printf("Warning: Database ping failed: %v", err)
+	}
 
 	// 2. Repositórios
 	userRepository := pgRepo.NewUserRepository(pool)
@@ -46,7 +55,7 @@ func main() {
 	// 3. Provedores de IA e Fiscais
 	var gemini *geminiAdapter.GeminiAdapter
 	if cfg.GeminiAPIKey != "" {
-		g, err := geminiAdapter.NewGeminiAdapter(ctx, cfg.GeminiAPIKey)
+		g, err := geminiAdapter.NewGeminiAdapter(ctx, cfg.GeminiAPIKey, cfg.GeminiModel)
 		if err == nil {
 			gemini = g
 		}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"ComprasResidenciais/internal/core/domain"
@@ -14,22 +13,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/pgvector/pgvector-go"
 	"golang.org/x/crypto/bcrypt"
-	"golang.org/x/sync/singleflight"
 )
-
-// --- AnalyticsService Implementation ---
 
 type analyticsService struct {
 	purchaseRepo ports.PurchaseRepository
 	productRepo  ports.CanonicalProductRepository
 	embedder     ports.EmbeddingProvider
-	embedCache   sync.Map           // cache in-memory de embeddings: map[string]pgvector.Vector
-	sfGroup      singleflight.Group // deduplicação de chamadas concorrentes à API de embeddings
 }
 
-// NewAnalyticsService cria instância do serviço analítico
+// NewAnalyticsService cria instância dos serviços analíticos
 func NewAnalyticsService(
 	purchaseRepo ports.PurchaseRepository,
 	productRepo ports.CanonicalProductRepository,
@@ -51,53 +44,35 @@ func (s *analyticsService) GetMonthlyOscillation(ctx context.Context, canonicalP
 }
 
 func (s *analyticsService) GetGlobalSummary(ctx context.Context, month time.Time) (*domain.GlobalSummaryView, error) {
+	if month.IsZero() {
+		month = time.Now()
+	}
 	return s.purchaseRepo.GetGlobalSummary(ctx, month)
+}
+
+func (s *analyticsService) SearchProducts(ctx context.Context, query string) ([]domain.CanonicalProduct, error) {
+	cleanQuery := strings.TrimSpace(query)
+	if cleanQuery == "" {
+		return s.productRepo.ListAll(ctx)
+	}
+
+	// 1. Tenta busca semântica por IA se o provedor de embeddings estiver configurado
+	if s.embedder != nil {
+		vec, err := s.embedder.GenerateEmbedding(ctx, cleanQuery)
+		if err == nil {
+			products, err := s.productRepo.SearchSemantic(ctx, vec, 10)
+			if err == nil && len(products) > 0 {
+				return products, nil
+			}
+		}
+	}
+
+	// 2. Fallback para busca textual simples
+	return s.productRepo.SearchByName(ctx, cleanQuery)
 }
 
 func (s *analyticsService) GetCatalogWithPrices(ctx context.Context) ([]domain.CatalogItemView, error) {
 	return s.purchaseRepo.GetCatalogWithPrices(ctx)
-}
-
-// SearchProducts busca produtos canônicos por similaridade semântica ou busca textual.
-// OTIMIZAÇÃO: Cache in-memory com singleflight para evitar chamadas de rede redundantes
-// ao Gemini em palavras-chave frequentes (reduz latência de 350ms para < 5ms).
-func (s *analyticsService) SearchProducts(ctx context.Context, query string) ([]domain.CanonicalProduct, error) {
-	trimmed := strings.ToLower(strings.TrimSpace(query))
-	if trimmed == "" {
-		return s.productRepo.ListAll(ctx)
-	}
-
-	// 1. Tenta busca semântica vetorial via pgvector
-	if s.embedder != nil {
-		var vec pgvector.Vector
-		var err error
-
-		if cached, ok := s.embedCache.Load(trimmed); ok {
-			vec = cached.(pgvector.Vector)
-		} else {
-			res, sfErr, _ := s.sfGroup.Do(trimmed, func() (any, error) {
-				v, e := s.embedder.GenerateEmbedding(ctx, trimmed)
-				if e == nil {
-					s.embedCache.Store(trimmed, v)
-				}
-				return v, e
-			})
-			if sfErr == nil {
-				vec = res.(pgvector.Vector)
-			}
-			err = sfErr
-		}
-
-		if err == nil {
-			semanticList, err := s.productRepo.SearchSemantic(ctx, vec, 10)
-			if err == nil && len(semanticList) > 0 {
-				return semanticList, nil
-			}
-		}
-	}
-
-	// 2. Fallback para busca textual ILIKE
-	return s.productRepo.SearchByName(ctx, trimmed)
 }
 
 // --- UserService Implementation ---
@@ -212,4 +187,39 @@ func (s *userService) DeleteUser(ctx context.Context, id uuid.UUID) (*ports.Dele
 		Message: fmt.Sprintf("Morador '%s' removido com sucesso.", user.Name),
 		UserID:  id,
 	}, nil
+}
+
+func (s *userService) FindByTelegramChatID(ctx context.Context, chatID int64) (*domain.User, error) {
+	return s.userRepo.FindByTelegramChatID(ctx, chatID)
+}
+
+func (s *userService) LinkTelegramByToken(ctx context.Context, token string, chatID int64, username string) (*domain.User, error) {
+	user, err := s.userRepo.ValidateTelegramLinkToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	if user.IsBlocked {
+		return nil, errors.New("usuário bloqueado no sistema")
+	}
+	if err := s.userRepo.LinkTelegramChatID(ctx, user.ID, chatID, username); err != nil {
+		return nil, fmt.Errorf("failed to link telegram: %w", err)
+	}
+	user.TelegramChatID = &chatID
+	user.TelegramUsername = username
+	return user, nil
+}
+
+func (s *userService) CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID) (string, error) {
+	user, err := s.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	if user.IsBlocked {
+		return "", errors.New("usuário bloqueado no sistema")
+	}
+	return s.userRepo.CreateTelegramLinkToken(ctx, userID)
+}
+
+func (s *userService) UnlinkTelegram(ctx context.Context, userID uuid.UUID) error {
+	return s.userRepo.UnlinkTelegramChatID(ctx, userID)
 }

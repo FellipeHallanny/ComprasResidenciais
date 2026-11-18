@@ -35,6 +35,7 @@ type purchaseService struct {
 	storeRepo     ports.StoreRepository
 	userRepo      ports.UserRepository
 	receiptParser ports.ReceiptParser
+	audioParser   ports.AudioParser
 	sefazAdapter  ports.SefazAdapterPort
 	embedder      ports.EmbeddingProvider
 }
@@ -49,12 +50,18 @@ func NewPurchaseService(
 	sefazAdapter ports.SefazAdapterPort,
 	embedder ports.EmbeddingProvider,
 ) ports.PurchaseService {
+	var audioParser ports.AudioParser
+	if ap, ok := receiptParser.(ports.AudioParser); ok {
+		audioParser = ap
+	}
+
 	return &purchaseService{
 		purchaseRepo:  purchaseRepo,
 		productRepo:   productRepo,
 		storeRepo:     storeRepo,
 		userRepo:      userRepo,
 		receiptParser: receiptParser,
+		audioParser:   audioParser,
 		sefazAdapter:  sefazAdapter,
 		embedder:      embedder,
 	}
@@ -84,6 +91,55 @@ func (s *purchaseService) ProcessFiscalKey(ctx context.Context, key string) (*do
 	}
 
 	return s.buildDraftFromParsed(ctx, parsed, domain.PurchaseOriginSefaz)
+}
+
+func (s *purchaseService) ProcessAudioPurchase(ctx context.Context, audioBytes []byte, mimeType string) (*domain.Purchase, *domain.ParsedAudioIntent, error) {
+	if s.audioParser == nil {
+		return nil, nil, errors.New("audio parser adapter is not configured")
+	}
+
+	intent, err := s.audioParser.ParseAudioIntent(ctx, audioBytes, mimeType)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to parse audio: %w", err)
+	}
+
+	if intent.Intent != domain.AudioIntentPurchase || len(intent.Items) == 0 {
+		return nil, intent, nil
+	}
+
+	storeName := strings.TrimSpace(intent.StoreName)
+	if storeName == "" {
+		storeName = "Compra por Voz / Feira"
+	}
+
+	purchaseDate := intent.PurchasedAt
+	if !intent.DateMentioned || purchaseDate.IsZero() {
+		purchaseDate = time.Now()
+	}
+
+	parsedReceipt := &ports.ParsedReceipt{
+		StoreName:   storeName,
+		PurchasedAt: purchaseDate,
+		TotalAmount: intent.TotalAmount,
+		Items:       make([]ports.ParsedReceiptItem, 0, len(intent.Items)),
+	}
+
+	for _, item := range intent.Items {
+		parsedReceipt.Items = append(parsedReceipt.Items, ports.ParsedReceiptItem{
+			RawDescription: item.RawDescription,
+			Quantity:       item.Quantity,
+			PackageSize:    item.PackageSize,
+			PackageUnit:    item.PackageUnit,
+			TotalPrice:     item.TotalPrice,
+		})
+	}
+
+	draft, err := s.buildDraftFromParsed(ctx, parsedReceipt, domain.PurchaseOriginVoice)
+	if err != nil {
+		return nil, intent, err
+	}
+
+	return draft, intent, nil
 }
 
 func (s *purchaseService) buildDraftFromParsed(ctx context.Context, parsed *ports.ParsedReceipt, origin domain.PurchaseOrigin) (*domain.Purchase, error) {
@@ -315,6 +371,23 @@ func (s *purchaseService) ListPurchases(ctx context.Context, limit, offset int) 
 		limit = 20
 	}
 	return s.purchaseRepo.ListPurchases(ctx, limit, offset)
+}
+
+func (s *purchaseService) DeletePurchase(ctx context.Context, id uuid.UUID) error {
+	if id == uuid.Nil {
+		return errors.New("id da compra é obrigatório")
+	}
+	return s.purchaseRepo.DeletePurchase(ctx, id)
+}
+
+func (s *purchaseService) DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error) {
+	if purchaseID == uuid.Nil {
+		return nil, errors.New("id da compra é obrigatório")
+	}
+	if itemID == uuid.Nil {
+		return nil, errors.New("id do item é obrigatório")
+	}
+	return s.purchaseRepo.DeletePurchaseItem(ctx, purchaseID, itemID)
 }
 
 // resolveItemsCanonicalProducts realiza deduplicação em memória das descrições e

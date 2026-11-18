@@ -18,9 +18,11 @@ type Config struct {
 	Port              string
 	DatabaseURL       string
 	GeminiAPIKey      string
+	GeminiModel       string
 	SefazCertPath     string
 	SefazCertPassword string
 	JWTSecret         string
+	TelegramBotToken  string
 	Observability     *observability.Config
 }
 
@@ -73,13 +75,17 @@ func LoadConfig() *Config {
 
 	obsConfig := observability.LoadConfigFromEnv()
 
+	geminiModel := cmp.Or(strings.TrimSpace(os.Getenv("GEMINI_MODEL")), "gemini-3.8-flash")
+
 	return &Config{
 		Port:              port,
 		DatabaseURL:       dbURL,
 		GeminiAPIKey:      os.Getenv("GEMINI_API_KEY"),
+		GeminiModel:       geminiModel,
 		SefazCertPath:     os.Getenv("SEFAZ_CERT_PATH"),
 		SefazCertPassword: os.Getenv("SEFAZ_CERT_PASSWORD"),
 		JWTSecret:         jwtSecret,
+		TelegramBotToken:  strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")),
 		Observability:     obsConfig,
 	}
 }
