@@ -30,31 +30,51 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Efetua truncate em cascata de todas as tabelas operacionais (Requer ADMIN)",
+                "description": "Efetua truncate nas tabelas de compras, itens, catálogo e lojas preservando os moradores e acessos (Requer ADMIN e payload de confirmação)",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Admin"
                 ],
-                "summary": "Reiniciar banco de dados",
+                "summary": "Reiniciar dados operacionais do banco de dados",
+                "parameters": [
+                    {
+                        "description": "Confirmação da operação",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/http.ResetDatabaseRequest"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.MessageResponse"
+                            "$ref": "#/definitions/http.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Confirmação inválida",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Requer ADMIN",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -81,14 +101,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.CatalogItemView"
+                                "$ref": "#/definitions/domain.CatalogItemView"
                             }
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -122,19 +142,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.PriceComparisonView"
+                            "$ref": "#/definitions/domain.PriceComparisonView"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -168,19 +188,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.MonthlyPriceOscillation"
+                            "$ref": "#/definitions/domain.MonthlyPriceOscillation"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -216,14 +236,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.CanonicalProduct"
+                                "$ref": "#/definitions/domain.CanonicalProduct"
                             }
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -248,13 +268,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.GlobalSummaryView"
+                            "$ref": "#/definitions/domain.GlobalSummaryView"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -280,7 +300,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.LoginRequest"
+                            "$ref": "#/definitions/domain.LoginRequest"
                         }
                     }
                 ],
@@ -288,19 +308,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.LoginResponse"
+                            "$ref": "#/definitions/domain.LoginResponse"
                         }
                     },
                     "400": {
                         "description": "E-mail e senha são obrigatórios",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Credenciais inválidas",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -325,13 +345,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.User"
+                            "$ref": "#/definitions/domain.User"
                         }
                     },
                     "401": {
                         "description": "Usuário não autenticado",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -357,7 +377,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.SetupAdminRequest"
+                            "$ref": "#/definitions/domain.SetupAdminRequest"
                         }
                     }
                 ],
@@ -365,13 +385,13 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.LoginResponse"
+                            "$ref": "#/definitions/domain.LoginResponse"
                         }
                     },
                     "400": {
                         "description": "Dados inválidos ou admin já cadastrado",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -400,7 +420,111 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cep/{cep}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Consulta dados de endereço a partir de Código de Endereçamento Postal (CEP) via ViaCEP",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Stores"
+                ],
+                "summary": "Consultar CEP em API Pública",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "CEP (8 dígitos numéricos, com ou sem hífen)",
+                        "name": "cep",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/domain.CEPDetails"
+                        }
+                    },
+                    "400": {
+                        "description": "CEP inválido",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "CEP não localizado na base pública dos Correios",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Provedor ViaCEP indisponível",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/cnpj/{cnpj}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Consulta dados cadastrais de um estabelecimento através da API pública OpenCNPJ com validação matemática de dígitos verificadores",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Stores"
+                ],
+                "summary": "Consultar CNPJ em API Pública",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "CNPJ do estabelecimento (14 dígitos, aceita formato com pontuação)",
+                        "name": "cnpj",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/domain.CNPJDetails"
+                        }
+                    },
+                    "400": {
+                        "description": "CNPJ inválido",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "CNPJ não localizado na base pública",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "Provedor OpenCNPJ indisponível",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -422,6 +546,187 @@ const docTemplate = `{
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/pantry": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retorna o catálogo de produtos com projeção de consumo, status de estoque e melhor preço recente",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pantry"
+                ],
+                "summary": "Listar itens da despensa inteligente",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/domain.PantryItemView"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/pantry/recalculate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Força o recálculo do algoritmo de consumo e datas previstas de término para todos os itens",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pantry"
+                ],
+                "summary": "Recalcular previsões da despensa",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.MessageResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/pantry/{id}/monitor": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Define se o item da despensa deve ser monitorado ativamente e receber previsões",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pantry"
+                ],
+                "summary": "Alternar monitoramento do item",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID do item na despensa",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Estado de monitoramento",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/http.TogglePantryMonitorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/pantry/{id}/status": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Permite ao usuário alternar manualmente o status entre IN_STOCK, RUNNING_LOW e OUT_OF_STOCK",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Pantry"
+                ],
+                "summary": "Atualizar status de estoque do item",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "UUID do item na despensa",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Novo status",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/http.UpdatePantryStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -462,14 +767,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Purchase"
+                                "$ref": "#/definitions/domain.Purchase"
                             }
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -500,7 +805,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Purchase"
+                            "$ref": "#/definitions/domain.Purchase"
                         }
                     }
                 ],
@@ -508,13 +813,13 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Purchase"
+                            "$ref": "#/definitions/domain.Purchase"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -545,7 +850,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ProcessFiscalKeyRequest"
+                            "$ref": "#/definitions/http.ProcessFiscalKeyRequest"
                         }
                     }
                 ],
@@ -553,19 +858,19 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Purchase"
+                            "$ref": "#/definitions/domain.Purchase"
                         }
                     },
                     "400": {
                         "description": "Chave inválida ou dígito verificador incorreto",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -592,7 +897,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "file",
-                        "description": "Arquivo de imagem ou PDF do cupom fiscal",
+                        "description": "Arquivo de imagem ou PDF do cupom fiscal (máximo 10MB)",
                         "name": "file",
                         "in": "formData",
                         "required": true
@@ -602,19 +907,25 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Purchase"
+                            "$ref": "#/definitions/domain.Purchase"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Arquivo excede o limite máximo permitido de 10MB",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -648,19 +959,150 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Purchase"
+                            "$ref": "#/definitions/domain.Purchase"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Permite que um administrador edite itens, valores, data ou estabelecimento de uma compra já salva, recalculando automaticamente o valor total da nota e os preços unitários normalizados",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Purchases"
+                ],
+                "summary": "Editar compra registrada (Apenas Administrador)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID da compra (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Dados revisados da compra",
+                        "name": "purchase",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.Purchase"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/domain.Purchase"
+                        }
+                    },
+                    "400": {
+                        "description": "Dados inválidos",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Acesso negado: operação exclusiva para administradores",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Compra não encontrada",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Exclui permanentemente uma compra e todos os seus itens (Requer privilégio de ADMIN)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Purchases"
+                ],
+                "summary": "Excluir compra",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID da compra (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -698,7 +1140,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Purchase"
+                            "$ref": "#/definitions/domain.Purchase"
                         }
                     }
                 ],
@@ -706,13 +1148,85 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Purchase"
+                            "$ref": "#/definitions/domain.Purchase"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/purchases/{id}/items/{itemId}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Exclui um item específico de uma compra e recalcula o valor total da nota (Requer privilégio de ADMIN)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Purchases"
+                ],
+                "summary": "Excluir item da compra",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID da compra (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "ID do item da compra (UUID)",
+                        "name": "itemId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -743,7 +1257,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.SendShoppingListEmailRequest"
+                            "$ref": "#/definitions/http.SendShoppingListEmailRequest"
                         }
                     }
                 ],
@@ -751,13 +1265,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.MessageResponse"
+                            "$ref": "#/definitions/http.MessageResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -784,14 +1298,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Store"
+                                "$ref": "#/definitions/domain.Store"
                             }
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -820,7 +1334,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.StoreRequest"
+                            "$ref": "#/definitions/http.StoreRequest"
                         }
                     }
                 ],
@@ -828,19 +1342,19 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Store"
+                            "$ref": "#/definitions/domain.Store"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -878,7 +1392,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.StoreRequest"
+                            "$ref": "#/definitions/http.StoreRequest"
                         }
                     }
                 ],
@@ -886,25 +1400,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.Store"
+                            "$ref": "#/definitions/domain.Store"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Estabelecimento não encontrado",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -936,19 +1450,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.MessageResponse"
+                            "$ref": "#/definitions/http.MessageResponse"
                         }
                     },
                     "404": {
                         "description": "Estabelecimento não encontrado",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -975,14 +1489,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.User"
+                                "$ref": "#/definitions/domain.User"
                             }
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -1011,7 +1525,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.CreateUserRequest"
+                            "$ref": "#/definitions/http.CreateUserRequest"
                         }
                     }
                 ],
@@ -1019,19 +1533,19 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.User"
+                            "$ref": "#/definitions/domain.User"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -1069,7 +1583,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.UpdateUserRequest"
+                            "$ref": "#/definitions/http.UpdateUserRequest"
                         }
                     }
                 ],
@@ -1077,31 +1591,31 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.User"
+                            "$ref": "#/definitions/domain.User"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "403": {
                         "description": "Apenas administradores podem alterar permissões ou bloquear",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Usuário não encontrado",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -1133,25 +1647,124 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.MessageResponse"
+                            "$ref": "#/definitions/http.MessageResponse"
                         }
                     },
                     "403": {
                         "description": "Apenas administradores",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Usuário não encontrado",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_adapters_handlers_http.ErrorResponse"
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/telegram": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Remove a vinculação do Telegram da conta do morador",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Desvincular Telegram",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID do usuário (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/telegram-token": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Gera código numérico de 6 dígitos temporário (15 min) para vincular ao Bot do Telegram",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Gerar código de vinculação do Telegram",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID do usuário (UUID)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     }
                 }
@@ -1159,7 +1772,113 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "ComprasResidenciais_internal_core_domain.CanonicalProduct": {
+        "domain.CEPDetails": {
+            "type": "object",
+            "properties": {
+                "bairro": {
+                    "type": "string"
+                },
+                "cep": {
+                    "type": "string"
+                },
+                "complemento": {
+                    "type": "string"
+                },
+                "ddd": {
+                    "type": "string"
+                },
+                "estado": {
+                    "type": "string"
+                },
+                "formatted_address": {
+                    "type": "string"
+                },
+                "formatted_cep": {
+                    "type": "string"
+                },
+                "ibge": {
+                    "type": "string"
+                },
+                "localidade": {
+                    "type": "string"
+                },
+                "logradouro": {
+                    "type": "string"
+                },
+                "regiao": {
+                    "type": "string"
+                },
+                "uf": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.CNPJDetails": {
+            "type": "object",
+            "properties": {
+                "bairro": {
+                    "type": "string"
+                },
+                "cep": {
+                    "type": "string"
+                },
+                "cnae_principal": {
+                    "type": "string"
+                },
+                "cnpj": {
+                    "type": "string"
+                },
+                "complemento": {
+                    "type": "string"
+                },
+                "data_situacao_cadastral": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "formatted_address": {
+                    "type": "string"
+                },
+                "formatted_cep": {
+                    "type": "string"
+                },
+                "formatted_cnpj": {
+                    "type": "string"
+                },
+                "logradouro": {
+                    "type": "string"
+                },
+                "matriz_filial": {
+                    "type": "string"
+                },
+                "municipio": {
+                    "type": "string"
+                },
+                "nome_fantasia": {
+                    "type": "string"
+                },
+                "numero": {
+                    "type": "string"
+                },
+                "razao_social": {
+                    "type": "string"
+                },
+                "situacao_cadastral": {
+                    "type": "string"
+                },
+                "telefone": {
+                    "type": "string"
+                },
+                "tipo_logradouro": {
+                    "type": "string"
+                },
+                "uf": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.CanonicalProduct": {
             "type": "object",
             "properties": {
                 "base_unit": {
@@ -1185,7 +1904,7 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.CatalogItemView": {
+        "domain.CatalogItemView": {
             "type": "object",
             "properties": {
                 "base_unit": {
@@ -1229,7 +1948,7 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.GlobalSummaryView": {
+        "domain.GlobalSummaryView": {
             "type": "object",
             "properties": {
                 "current_month_total": {
@@ -1244,7 +1963,7 @@ const docTemplate = `{
                 "top_stores": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.StoreShareMetric"
+                        "$ref": "#/definitions/domain.StoreShareMetric"
                     }
                 },
                 "total_purchases": {
@@ -1252,7 +1971,7 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.LoginRequest": {
+        "domain.LoginRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -1267,18 +1986,18 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.LoginResponse": {
+        "domain.LoginResponse": {
             "type": "object",
             "properties": {
                 "token": {
                     "type": "string"
                 },
                 "user": {
-                    "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.User"
+                    "$ref": "#/definitions/domain.User"
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.MonthlyPriceOscillation": {
+        "domain.MonthlyPriceOscillation": {
             "type": "object",
             "properties": {
                 "base_unit": {
@@ -1290,7 +2009,7 @@ const docTemplate = `{
                 "periods": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.PeriodMetric"
+                        "$ref": "#/definitions/domain.PeriodMetric"
                     }
                 },
                 "product_name": {
@@ -1298,7 +2017,82 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.PeriodMetric": {
+        "domain.PantryItemStatus": {
+            "type": "string",
+            "enum": [
+                "IN_STOCK",
+                "RUNNING_LOW",
+                "OUT_OF_STOCK"
+            ],
+            "x-enum-varnames": [
+                "PantryStatusInStock",
+                "PantryStatusRunningLow",
+                "PantryStatusOutOfStock"
+            ]
+        },
+        "domain.PantryItemView": {
+            "type": "object",
+            "properties": {
+                "alert_threshold_days": {
+                    "type": "integer"
+                },
+                "avg_cycle_days": {
+                    "type": "number"
+                },
+                "base_unit": {
+                    "type": "string"
+                },
+                "canonical_product_id": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "cheapest_package_info": {
+                    "type": "string"
+                },
+                "cheapest_store_name": {
+                    "type": "string"
+                },
+                "daily_consumption_rate": {
+                    "type": "number"
+                },
+                "days_remaining": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_monitored": {
+                    "type": "boolean"
+                },
+                "last_purchase_quantity": {
+                    "type": "number"
+                },
+                "last_purchased_at": {
+                    "type": "string"
+                },
+                "lowest_price_per_unit": {
+                    "type": "number"
+                },
+                "manual_override_at": {
+                    "type": "string"
+                },
+                "predicted_depletion_at": {
+                    "type": "string"
+                },
+                "product_name": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.PantryItemStatus"
+                },
+                "total_purchases": {
+                    "type": "integer"
+                }
+            }
+        },
+        "domain.PeriodMetric": {
             "type": "object",
             "properties": {
                 "average_price": {
@@ -1314,7 +2108,7 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.PriceComparisonView": {
+        "domain.PriceComparisonView": {
             "type": "object",
             "properties": {
                 "average_price_per_unit": {
@@ -1351,12 +2145,12 @@ const docTemplate = `{
                 "recent_purchases": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.RecentItemPurchase"
+                        "$ref": "#/definitions/domain.RecentItemPurchase"
                     }
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.Purchase": {
+        "domain.Purchase": {
             "type": "object",
             "properties": {
                 "created_at": {
@@ -1371,17 +2165,17 @@ const docTemplate = `{
                 "items": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.PurchaseItem"
+                        "$ref": "#/definitions/domain.PurchaseItem"
                     }
                 },
                 "origin": {
-                    "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.PurchaseOrigin"
+                    "$ref": "#/definitions/domain.PurchaseOrigin"
                 },
                 "purchased_at": {
                     "type": "string"
                 },
                 "status": {
-                    "$ref": "#/definitions/ComprasResidenciais_internal_core_domain.PurchaseStatus"
+                    "$ref": "#/definitions/domain.PurchaseStatus"
                 },
                 "store_id": {
                     "type": "string"
@@ -1397,7 +2191,7 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.PurchaseItem": {
+        "domain.PurchaseItem": {
             "type": "object",
             "properties": {
                 "canonical_product_id": {
@@ -1449,20 +2243,24 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.PurchaseOrigin": {
+        "domain.PurchaseOrigin": {
             "type": "string",
             "enum": [
                 "LLM",
                 "SEFAZ",
-                "MANUAL"
+                "MANUAL",
+                "VOICE",
+                "TELEGRAM"
             ],
             "x-enum-varnames": [
                 "PurchaseOriginLLM",
                 "PurchaseOriginSefaz",
-                "PurchaseOriginManual"
+                "PurchaseOriginManual",
+                "PurchaseOriginVoice",
+                "PurchaseOriginTelegram"
             ]
         },
-        "ComprasResidenciais_internal_core_domain.PurchaseStatus": {
+        "domain.PurchaseStatus": {
             "type": "string",
             "enum": [
                 "DRAFT",
@@ -1473,7 +2271,7 @@ const docTemplate = `{
                 "PurchaseStatusConfirmed"
             ]
         },
-        "ComprasResidenciais_internal_core_domain.RecentItemPurchase": {
+        "domain.RecentItemPurchase": {
             "type": "object",
             "properties": {
                 "buyer_name": {
@@ -1503,7 +2301,7 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.SetupAdminRequest": {
+        "domain.SetupAdminRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -1523,7 +2321,7 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.Store": {
+        "domain.Store": {
             "type": "object",
             "properties": {
                 "address": {
@@ -1546,7 +2344,7 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.StoreShareMetric": {
+        "domain.StoreShareMetric": {
             "type": "object",
             "properties": {
                 "percentage": {
@@ -1560,22 +2358,26 @@ const docTemplate = `{
                 }
             }
         },
-        "ComprasResidenciais_internal_core_domain.User": {
+        "domain.User": {
             "type": "object",
             "properties": {
                 "created_at": {
+                    "description": "24 bytes",
                     "type": "string"
                 },
                 "email": {
                     "type": "string"
                 },
                 "id": {
+                    "description": "16 bytes",
                     "type": "string"
                 },
                 "is_blocked": {
+                    "description": "1 byte + 7 bytes trailing padding",
                     "type": "boolean"
                 },
                 "name": {
+                    "description": "16 bytes",
                     "type": "string"
                 },
                 "phone": {
@@ -1584,12 +2386,19 @@ const docTemplate = `{
                 "role": {
                     "type": "string"
                 },
+                "telegram_chat_id": {
+                    "type": "integer"
+                },
+                "telegram_username": {
+                    "type": "string"
+                },
                 "updated_at": {
+                    "description": "24 bytes",
                     "type": "string"
                 }
             }
         },
-        "internal_adapters_handlers_http.CreateUserRequest": {
+        "http.CreateUserRequest": {
             "type": "object",
             "required": [
                 "name"
@@ -1617,16 +2426,16 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_adapters_handlers_http.ErrorResponse": {
+        "http.ErrorResponse": {
             "type": "object",
             "properties": {
                 "error": {
                     "type": "string",
-                    "example": "mensagem detalhada do erro"
+                    "example": "mensagem descritiva do erro"
                 }
             }
         },
-        "internal_adapters_handlers_http.MessageResponse": {
+        "http.MessageResponse": {
             "type": "object",
             "properties": {
                 "message": {
@@ -1639,7 +2448,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_adapters_handlers_http.ProcessFiscalKeyRequest": {
+        "http.ProcessFiscalKeyRequest": {
             "type": "object",
             "required": [
                 "fiscal_key"
@@ -1651,7 +2460,19 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_adapters_handlers_http.SendShoppingListEmailRequest": {
+        "http.ResetDatabaseRequest": {
+            "type": "object",
+            "required": [
+                "confirm"
+            ],
+            "properties": {
+                "confirm": {
+                    "type": "string",
+                    "example": "CONFIRMAR_RESET"
+                }
+            }
+        },
+        "http.SendShoppingListEmailRequest": {
             "type": "object",
             "required": [
                 "content",
@@ -1673,7 +2494,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_adapters_handlers_http.StoreRequest": {
+        "http.StoreRequest": {
             "type": "object",
             "required": [
                 "name"
@@ -1693,7 +2514,28 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_adapters_handlers_http.UpdateUserRequest": {
+        "http.TogglePantryMonitorRequest": {
+            "type": "object",
+            "properties": {
+                "is_monitored": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
+        "http.UpdatePantryStatusRequest": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "example": "RUNNING_LOW"
+                }
+            }
+        },
+        "http.UpdateUserRequest": {
             "type": "object",
             "required": [
                 "name"

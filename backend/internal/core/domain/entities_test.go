@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"testing"
+	"time"
 
 	"ComprasResidenciais/internal/core/domain"
 )
@@ -135,5 +136,78 @@ func BenchmarkValidateFiscalKey(b *testing.B) {
 	key := "3524 0100 0000 0000 0000 6500 1000 0000 0110 0000 0018"
 	for b.Loop() {
 		_ = domain.ValidateFiscalKey(key)
+	}
+}
+
+func TestPantryItem_DaysRemaining(t *testing.T) {
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+
+	// Sem data prevista
+	p1 := domain.PantryItem{}
+	if p1.DaysRemaining(now) != nil {
+		t.Errorf("expected nil days remaining when PredictedDepletionAt is nil")
+	}
+
+	// 5 dias restantes no futuro
+	futureDate := now.Add(5 * 24 * time.Hour)
+	p2 := domain.PantryItem{PredictedDepletionAt: &futureDate}
+	days := p2.DaysRemaining(now)
+	if days == nil || *days != 5 {
+		t.Errorf("expected 5 days remaining, got %v", days)
+	}
+
+	// Data no passado (-2 dias)
+	pastDate := now.Add(-2 * 24 * time.Hour)
+	p3 := domain.PantryItem{PredictedDepletionAt: &pastDate}
+	pastDays := p3.DaysRemaining(now)
+	if pastDays == nil || *pastDays != -2 {
+		t.Errorf("expected -2 days remaining, got %v", pastDays)
+	}
+}
+
+func TestPantryItem_EvaluateStatus(t *testing.T) {
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+
+	// Caso 1: Mais de 3 dias de margem -> IN_STOCK
+	dateComfortable := now.Add(10 * 24 * time.Hour)
+	item1 := domain.PantryItem{
+		PredictedDepletionAt: &dateComfortable,
+		AlertThresholdDays:   3,
+	}
+	if status := item1.EvaluateStatus(now); status != domain.PantryStatusInStock {
+		t.Errorf("expected IN_STOCK, got %s", status)
+	}
+
+	// Caso 2: 2 dias restantes (<= 3) -> RUNNING_LOW
+	dateLow := now.Add(2 * 24 * time.Hour)
+	item2 := domain.PantryItem{
+		PredictedDepletionAt: &dateLow,
+		AlertThresholdDays:   3,
+	}
+	if status := item2.EvaluateStatus(now); status != domain.PantryStatusRunningLow {
+		t.Errorf("expected RUNNING_LOW, got %s", status)
+	}
+
+	// Caso 3: 0 dias restantes (venceu hoje ou já passou) -> OUT_OF_STOCK
+	dateExpired := now.Add(-1 * 24 * time.Hour)
+	item3 := domain.PantryItem{
+		PredictedDepletionAt: &dateExpired,
+		AlertThresholdDays:   3,
+	}
+	if status := item3.EvaluateStatus(now); status != domain.PantryStatusOutOfStock {
+		t.Errorf("expected OUT_OF_STOCK, got %s", status)
+	}
+
+	// Caso 4: Override manual posterior à última compra
+	lastPurchased := now.Add(-5 * 24 * time.Hour)
+	overrideTime := now.Add(-1 * 24 * time.Hour) // depois da compra
+	item4 := domain.PantryItem{
+		PredictedDepletionAt: &dateComfortable,
+		LastPurchasedAt:      &lastPurchased,
+		ManualOverrideAt:     &overrideTime,
+		Status:               domain.PantryStatusOutOfStock, // forçado pelo usuário
+	}
+	if status := item4.EvaluateStatus(now); status != domain.PantryStatusOutOfStock {
+		t.Errorf("expected manual override status OUT_OF_STOCK, got %s", status)
 	}
 }

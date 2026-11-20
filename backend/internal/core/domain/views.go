@@ -75,3 +75,41 @@ type CatalogItemView struct {
 	CreatedAt            *time.Time `json:"created_at,omitempty"`
 	TotalPurchases       int        `json:"total_purchases"`
 }
+
+// PantryItemView consolida a visão enriquecida de um item da despensa com preços e dados do produto
+type PantryItemView struct {
+	ID                   string           `json:"id"`
+	CanonicalProductID   string           `json:"canonical_product_id"`
+	ProductName          string           `json:"product_name"`
+	Category             string           `json:"category"`
+	BaseUnit             string           `json:"base_unit"`
+	Status               PantryItemStatus `json:"status"`
+	IsMonitored          bool             `json:"is_monitored"`
+	AvgCycleDays         *float64         `json:"avg_cycle_days,omitempty"`
+	DailyConsumptionRate *float64         `json:"daily_consumption_rate,omitempty"`
+	LastPurchaseQuantity *float64         `json:"last_purchase_quantity,omitempty"`
+	LastPurchasedAt      *time.Time       `json:"last_purchased_at,omitempty"`
+	PredictedDepletionAt *time.Time       `json:"predicted_depletion_at,omitempty"`
+	ManualOverrideAt     *time.Time       `json:"manual_override_at,omitempty"`
+	DaysRemaining        *int             `json:"days_remaining,omitempty"`
+	AlertThresholdDays   int              `json:"alert_threshold_days"`
+	LowestPricePerUnit   float64          `json:"lowest_price_per_unit"`
+	CheapestStoreName    string           `json:"cheapest_store_name"`
+	CheapestPackageInfo  string           `json:"cheapest_package_info,omitempty"`
+	TotalPurchases       int              `json:"total_purchases"`
+}
+
+// PantryAlertItem representa um item prestes a esgotar que necessita de alerta preventivo
+type PantryAlertItem struct {
+	PantryItemID        string     `json:"pantry_item_id"`
+	CanonicalProductID  string     `json:"canonical_product_id"`
+	ProductName         string     `json:"product_name"`
+	Category            string     `json:"category"`
+	BaseUnit            string     `json:"base_unit"`
+	DaysRemaining       int        `json:"days_remaining"`
+	AvgCycleDays        *float64   `json:"avg_cycle_days,omitempty"`
+	LowestPricePerUnit  float64    `json:"lowest_price_per_unit"`
+	CheapestStoreName   string     `json:"cheapest_store_name"`
+	CheapestPackageInfo string     `json:"cheapest_package_info,omitempty"`
+	LastPurchasedAt     *time.Time `json:"last_purchased_at,omitempty"`
+}

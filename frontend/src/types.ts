@@ -29,6 +29,44 @@ export interface Store {
   updated_at: string;
 }
 
+export interface CNPJDetails {
+  cnpj: string;
+  formatted_cnpj: string;
+  razao_social: string;
+  nome_fantasia?: string;
+  situacao_cadastral?: string;
+  data_situacao_cadastral?: string;
+  matriz_filial?: string;
+  tipo_logradouro?: string;
+  logradouro?: string;
+  numero?: string;
+  complemento?: string;
+  bairro?: string;
+  cep?: string;
+  formatted_cep?: string;
+  uf?: string;
+  municipio?: string;
+  formatted_address: string;
+  telefone?: string;
+  email?: string;
+  cnae_principal?: string;
+}
+
+export interface CEPDetails {
+  cep: string;
+  formatted_cep: string;
+  logradouro: string;
+  complemento?: string;
+  bairro: string;
+  localidade: string;
+  uf: string;
+  estado?: string;
+  regiao?: string;
+  ibge?: string;
+  ddd?: string;
+  formatted_address: string;
+}
+
 export type PurchaseStatus = 'DRAFT' | 'CONFIRMED';
 export type PurchaseOrigin = 'MANUAL' | 'LLM_UPLOAD' | 'SEFAZ' | 'VOICE' | 'TELEGRAM';
 
@@ -165,3 +203,27 @@ export interface DeletePurchaseItemResponse {
   message: string;
   purchase: Purchase;
 }
+
+export type PantryItemStatus = 'IN_STOCK' | 'RUNNING_LOW' | 'OUT_OF_STOCK';
+
+export interface PantryItemView {
+  id: string;
+  canonical_product_id: string;
+  product_name: string;
+  category: string;
+  base_unit: string;
+  status: PantryItemStatus;
+  is_monitored: boolean;
+  avg_cycle_days?: number;
+  daily_consumption_rate?: number;
+  last_purchase_quantity?: number;
+  last_purchased_at?: string;
+  predicted_depletion_at?: string;
+  days_remaining?: number;
+  alert_threshold_days: number;
+  lowest_price_per_unit: number;
+  cheapest_store_name: string;
+  cheapest_package_info?: string;
+  total_purchases: number;
+}
+

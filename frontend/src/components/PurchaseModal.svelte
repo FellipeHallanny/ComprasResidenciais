@@ -22,9 +22,10 @@
     ShieldCheck,
     Loader2
   } from '@lucide/svelte';
-  import type { User, Store as StoreType, Purchase, PurchaseItem, CanonicalProduct } from '../types';
+  import type { User, Store as StoreType, Purchase, PurchaseItem, CanonicalProduct, CNPJDetails } from '../types';
   import { api } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
+  import { searchCNPJ, cleanCNPJ, maskCNPJInput, validateCNPJ } from '../lib/cnpj';
   import QrCodeScannerModal from './QrCodeScannerModal.svelte';
   import {
     parseNfceFromText,
@@ -65,6 +66,13 @@
   let fiscalKey = $state('');
   let isQrScannerOpen = $state(false);
   let scannedFiscalInfo = $state<ParsedNfceInfo | null>(null);
+
+  // --- CNPJ Lookup State ---
+  let detectedCnpjStore = $state<CNPJDetails | null>(null);
+  let isSearchingFiscalCnpj = $state(false);
+  let manualStoreCnpj = $state('');
+  let isSearchingManualCnpj = $state(false);
+  let manualCnpjWarning = $state('');
 
   // --- Manual / Review State ---
   let selectedUserId = $state('');
@@ -279,15 +287,73 @@
       scannedFiscalInfo = parsed;
       if (parsed?.storeCnpj) {
         const matched = storeList.find(s => s.cnpj && s.cnpj.replace(/\D/g, '') === parsed.storeCnpj);
-        selectedStoreId = matched ? matched.id : '';
+        if (matched) {
+          selectedStoreId = matched.id;
+          detectedCnpjStore = null;
+        } else {
+          selectedStoreId = '';
+          lookupFiscalCnpj(parsed.storeCnpj);
+        }
       } else {
         selectedStoreId = '';
+        detectedCnpjStore = null;
       }
     } else {
       // Chave em edição, incompleta ou com dígito verificador inválido:
       // descarta metadados e vínculo de loja anterior para não salvar dados incorretos
       scannedFiscalInfo = null;
       selectedStoreId = '';
+      detectedCnpjStore = null;
+    }
+  }
+
+  async function lookupFiscalCnpj(cleanCnpj: string) {
+    if (!cleanCnpj || cleanCnpj.length !== 14 || !validateCNPJ(cleanCnpj)) {
+      return;
+    }
+    isSearchingFiscalCnpj = true;
+    try {
+      const data = await searchCNPJ(cleanCnpj);
+      detectedCnpjStore = data;
+      if (!customStoreName.trim()) {
+        customStoreName = data.nome_fantasia || data.razao_social;
+      }
+    } catch {
+      detectedCnpjStore = null;
+    } finally {
+      isSearchingFiscalCnpj = false;
+    }
+  }
+
+  function handleManualStoreCnpjInput(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const masked = maskCNPJInput(input.value);
+    manualStoreCnpj = masked;
+    const clean = cleanCNPJ(masked);
+
+    if (clean.length === 14) {
+      if (!validateCNPJ(clean)) {
+        manualCnpjWarning = 'Dígitos verificadores do CNPJ inválidos (módulo 11).';
+        return;
+      }
+      manualCnpjWarning = '';
+      lookupManualCnpj(clean);
+    } else {
+      manualCnpjWarning = '';
+    }
+  }
+
+  async function lookupManualCnpj(clean: string) {
+    isSearchingManualCnpj = true;
+    manualCnpjWarning = '';
+    try {
+      const data = await searchCNPJ(clean);
+      detectedCnpjStore = data;
+      customStoreName = data.nome_fantasia || data.razao_social;
+    } catch (err: any) {
+      manualCnpjWarning = err.message || 'CNPJ não encontrado.';
+    } finally {
+      isSearchingManualCnpj = false;
     }
   }
 
@@ -299,12 +365,19 @@
     errorMessage = '';
 
     // Vincula automaticamente se a loja tiver o mesmo CNPJ.
-    // Se não houver loja correspondente, limpa selectedStoreId para não herdar de escaneamento anterior.
+    // Se não houver loja correspondente, busca via OpenCNPJ e preenche customStoreName.
     if (info.storeCnpj) {
       const matched = storeList.find(s => s.cnpj && s.cnpj.replace(/\D/g, '') === info.storeCnpj);
-      selectedStoreId = matched ? matched.id : '';
+      if (matched) {
+        selectedStoreId = matched.id;
+        detectedCnpjStore = null;
+      } else {
+        selectedStoreId = '';
+        lookupFiscalCnpj(info.storeCnpj);
+      }
     } else {
       selectedStoreId = '';
+      detectedCnpjStore = null;
     }
   }
 
@@ -399,8 +472,11 @@
 
       let finalStoreId = selectedStoreId;
       if (!finalStoreId && customStoreName.trim()) {
-        const cnpjToUse = currentFiscalInfo?.formattedCnpj || (currentFiscalInfo?.storeCnpj ? formatCnpj(currentFiscalInfo.storeCnpj) : '');
-        const newStore = await api.createStore(customStoreName.trim(), cnpjToUse);
+        const cnpjToUse = manualStoreCnpj.trim()
+          || currentFiscalInfo?.formattedCnpj
+          || (currentFiscalInfo?.storeCnpj ? formatCnpj(currentFiscalInfo.storeCnpj) : '');
+        const addrToUse = detectedCnpjStore?.formatted_address || '';
+        const newStore = await api.createStore(customStoreName.trim(), cnpjToUse, addrToUse);
         finalStoreId = newStore.id;
       }
 
@@ -693,6 +769,26 @@
                     </div>
                   {/if}
                 </div>
+
+                <!-- Enriquecimento automático do estabelecimento via OpenCNPJ -->
+                {#if isSearchingFiscalCnpj}
+                  <div class="pt-2 border-t border-emerald-500/20 flex items-center gap-2 text-[11px] text-emerald-400 font-medium">
+                    <div class="w-3 h-3 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
+                    <span>Consultando dados da empresa no OpenCNPJ…</span>
+                  </div>
+                {:else if detectedCnpjStore}
+                  <div class="pt-2 border-t border-emerald-500/20 text-xs space-y-1">
+                    <div class="flex items-center gap-1.5 text-emerald-300 font-semibold truncate">
+                      <Store class="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                      <span class="truncate">{detectedCnpjStore.nome_fantasia || detectedCnpjStore.razao_social}</span>
+                    </div>
+                    {#if detectedCnpjStore.formatted_address}
+                      <div class="text-[10px] text-slate-300 pl-5 truncate">
+                        {detectedCnpjStore.formatted_address}
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
               </div>
             {/if}
 
@@ -775,14 +871,52 @@
                   {/each}
                 </select>
                 {#if !selectedStoreId}
-                  <input
-                    type="text"
-                    autocomplete="off"
-                    aria-label="Nome do estabelecimento avulso"
-                    bind:value={customStoreName}
-                    placeholder="Ou digite o nome da loja/feira…"
-                    class="mt-2 w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500"
-                  />
+                  <div class="space-y-1.5 mt-2">
+                    <input
+                      type="text"
+                      autocomplete="off"
+                      aria-label="Nome do estabelecimento avulso"
+                      bind:value={customStoreName}
+                      placeholder="Ou digite o nome da loja/feira…"
+                      class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500"
+                    />
+
+                    <!-- CNPJ Opcional com Auto-busca -->
+                    <div class="relative flex items-center">
+                      <input
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="18"
+                        autocomplete="off"
+                        aria-label="CNPJ do estabelecimento para busca automática"
+                        value={manualStoreCnpj}
+                        oninput={handleManualStoreCnpjInput}
+                        placeholder="CNPJ (auto-busca OpenCNPJ)"
+                        class="w-full pl-2.5 pr-16 py-1.5 bg-slate-950/80 border border-slate-800 rounded-lg text-slate-300 text-[11px] font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 placeholder:font-sans placeholder:text-slate-500"
+                      />
+                      {#if isSearchingManualCnpj}
+                        <div class="absolute right-2 flex items-center gap-1 text-[10px] text-emerald-400">
+                          <div class="w-2.5 h-2.5 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin"></div>
+                          <span>Buscando…</span>
+                        </div>
+                      {/if}
+                    </div>
+
+                    {#if manualCnpjWarning}
+                      <p class="text-[10px] text-rose-400 flex items-center gap-1">
+                        <span>{manualCnpjWarning}</span>
+                      </p>
+                    {/if}
+
+                    {#if detectedCnpjStore && !selectedStoreId}
+                      <div class="p-2 rounded-lg bg-emerald-950/20 border border-emerald-500/30 text-[11px] text-emerald-300">
+                        <span class="font-semibold">{detectedCnpjStore.nome_fantasia || detectedCnpjStore.razao_social}</span>
+                        {#if detectedCnpjStore.formatted_address}
+                          <p class="text-[10px] text-slate-400 truncate">{detectedCnpjStore.formatted_address}</p>
+                        {/if}
+                      </div>
+                    {/if}
+                  </div>
                 {/if}
               </div>
 

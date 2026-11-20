@@ -11,6 +11,8 @@ import (
 
 	_ "ComprasResidenciais/docs"
 	geminiAdapter "ComprasResidenciais/internal/adapters/ai/gemini"
+	cepAdapter "ComprasResidenciais/internal/adapters/cep/viacep"
+	cnpjAdapter "ComprasResidenciais/internal/adapters/cnpj/opencnpj"
 	httpHandler "ComprasResidenciais/internal/adapters/handlers/http"
 	telegramHandler "ComprasResidenciais/internal/adapters/handlers/telegram"
 	pgRepo "ComprasResidenciais/internal/adapters/repositories/postgres"
@@ -126,6 +128,8 @@ func main() {
 	sefaz := sefazAdapter.NewSefazAdapter(cfg.SefazCertPath, cfg.SefazCertPassword)
 
 	// 5. Casos de Uso / Domínio (Core Services)
+	pantryRepository := pgRepo.NewPantryRepository(pool)
+
 	purchaseService := services.NewPurchaseService(
 		purchaseRepository,
 		productRepository,
@@ -135,13 +139,18 @@ func main() {
 		sefaz,
 		embedder,
 	)
+	cnpjService := cnpjAdapter.NewClient()
+	cepService := cepAdapter.NewClient()
+	purchaseService.SetCNPJService(cnpjService)
 	analyticsService := services.NewAnalyticsService(purchaseRepository, productRepository, embedder)
 	userService := services.NewUserService(userRepository)
 	authService := services.NewAuthService(userRepository, cfg.JWTSecret)
 
 	// 6. Adaptador do Bot do Telegram (se configurado)
+	var tgBot *telegramHandler.BotHandler
 	if cfg.TelegramBotToken != "" {
-		tgBot, err := telegramHandler.NewBotHandler(cfg.TelegramBotToken, purchaseService, userService, analyticsService)
+		var err error
+		tgBot, err = telegramHandler.NewBotHandler(cfg.TelegramBotToken, purchaseService, userService, analyticsService)
 		if err != nil {
 			slog.Warn("Falha ao inicializar o Bot do Telegram", "error", err)
 		} else {
@@ -155,6 +164,35 @@ func main() {
 	} else {
 		slog.Info("Notice: TELEGRAM_BOT_TOKEN não definido. Bot do Telegram desativado.")
 	}
+
+	pantryService := services.NewPantryService(pantryRepository, tgBot)
+	purchaseService.SetPantryService(pantryService)
+	if tgBot != nil {
+		tgBot.SetPantryService(pantryService)
+	}
+
+	// Recálculo inicial da despensa e Scheduler de alertas preventivos em background
+	go func() {
+		time.Sleep(3 * time.Second)
+		if err := pantryService.RecalculateAllPantryItems(ctx); err != nil {
+			slog.Warn("Aviso: falha no recálculo inicial da despensa", "error", err)
+		}
+
+		ticker := time.NewTicker(4 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if alerts, err := pantryService.CheckAndDispatchPantryAlerts(ctx); err != nil {
+					slog.Error("Erro ao verificar alertas da despensa", "error", err)
+				} else if len(alerts) > 0 {
+					slog.Info("Alertas preventivos da despensa disparados", "total_alertas", len(alerts))
+				}
+			}
+		}
+	}()
 
 	// 7. Adaptador HTTP Gin (Driving Adapter) instrumentado
 	gin.SetMode(gin.ReleaseMode)
@@ -172,7 +210,7 @@ func main() {
 		c.Redirect(http.StatusMovedPermanently, "/swagger/index.html")
 	})
 
-	handler := httpHandler.NewHTTPHandler(purchaseService, analyticsService, userService, authService, storeRepository, pool)
+	handler := httpHandler.NewHTTPHandler(purchaseService, analyticsService, userService, authService, pantryService, storeRepository, cnpjService, cepService, pool)
 	handler.RegisterRoutes(router)
 
 	// Configuração robusta de timeouts do servidor HTTP

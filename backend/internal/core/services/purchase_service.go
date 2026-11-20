@@ -1,7 +1,6 @@
 package services
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,6 +37,16 @@ type purchaseService struct {
 	audioParser   ports.AudioParser
 	sefazAdapter  ports.SefazAdapterPort
 	embedder      ports.EmbeddingProvider
+	pantryService ports.PantryService
+	cnpjService   ports.CNPJService
+}
+
+func (s *purchaseService) SetPantryService(ps ports.PantryService) {
+	s.pantryService = ps
+}
+
+func (s *purchaseService) SetCNPJService(cs ports.CNPJService) {
+	s.cnpjService = cs
 }
 
 // NewPurchaseService instancia o serviço de compras
@@ -143,7 +152,19 @@ func (s *purchaseService) ProcessAudioPurchase(ctx context.Context, audioBytes [
 }
 
 func (s *purchaseService) buildDraftFromParsed(ctx context.Context, parsed *ports.ParsedReceipt, origin domain.PurchaseOrigin) (*domain.Purchase, error) {
-	storeName := cmp.Or(strings.TrimSpace(parsed.StoreName), "Estabelecimento Não Identificado")
+	storeName := strings.TrimSpace(parsed.StoreName)
+	cleanCNPJ := strings.TrimSpace(parsed.StoreCNPJ)
+
+	// Se o nome da loja for omitido ou genérico, mas possuir CNPJ, tenta enriquecer automaticamente via OpenCNPJ
+	if (storeName == "" || storeName == "Estabelecimento Não Identificado") && cleanCNPJ != "" && s.cnpjService != nil {
+		if details, err := s.cnpjService.Lookup(ctx, cleanCNPJ); err == nil && details != nil {
+			storeName = details.DisplayName()
+		}
+	}
+
+	if storeName == "" {
+		storeName = "Estabelecimento Não Identificado"
+	}
 	store, err := s.storeRepo.FindOrCreateByName(ctx, storeName, parsed.StoreCNPJ)
 	if err != nil {
 		return nil, fmt.Errorf("error finding/creating store: %w", err)
@@ -231,6 +252,8 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 		return nil, fmt.Errorf("failed to update and confirm purchase: %w", err)
 	}
 
+	s.triggerPantryRecalculation(ctx, purchase.Items)
+
 	return purchase, nil
 }
 
@@ -315,6 +338,8 @@ func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.P
 		return nil, fmt.Errorf("falha ao persistir atualização da compra: %w", err)
 	}
 
+	s.triggerPantryRecalculation(ctx, purchase.Items)
+
 	return purchase, nil
 }
 
@@ -358,6 +383,8 @@ func (s *purchaseService) CreateManualPurchase(ctx context.Context, purchase *do
 	if err := s.purchaseRepo.CreatePurchase(ctx, purchase); err != nil {
 		return nil, fmt.Errorf("failed to save manual purchase: %w", err)
 	}
+
+	s.triggerPantryRecalculation(ctx, purchase.Items)
 
 	return purchase, nil
 }
@@ -488,4 +515,21 @@ func cleanProductDescription(raw string) string {
 	raw = strings.ToUpper(raw)
 	cleaned := productStopwordsReplacer.Replace(" " + raw + " ")
 	return strings.TrimSpace(cleaned)
+}
+
+func (s *purchaseService) triggerPantryRecalculation(ctx context.Context, items []domain.PurchaseItem) {
+	if s.pantryService == nil {
+		return
+	}
+	seen := make(map[uuid.UUID]struct{})
+	for _, item := range items {
+		if item.CanonicalProductID != nil && *item.CanonicalProductID != uuid.Nil {
+			if _, ok := seen[*item.CanonicalProductID]; !ok {
+				seen[*item.CanonicalProductID] = struct{}{}
+				if err := s.pantryService.RecalculateProductConsumption(ctx, *item.CanonicalProductID); err != nil {
+					slog.Warn("Failed to recalculate pantry consumption after purchase", "product_id", *item.CanonicalProductID, "error", err)
+				}
+			}
+		}
+	}
 }

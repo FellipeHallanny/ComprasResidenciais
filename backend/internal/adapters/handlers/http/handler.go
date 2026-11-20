@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"ComprasResidenciais/internal/adapters/cep/viacep"
+	"ComprasResidenciais/internal/adapters/cnpj/opencnpj"
 	"ComprasResidenciais/internal/adapters/repositories/postgres"
 	"ComprasResidenciais/internal/core/domain"
 	"ComprasResidenciais/internal/core/ports"
@@ -70,6 +72,16 @@ type ResetDatabaseRequest struct {
 	Confirm string `json:"confirm" binding:"required" example:"CONFIRMAR_RESET"`
 }
 
+// UpdatePantryStatusRequest payload para alteração de status do item na despensa
+type UpdatePantryStatusRequest struct {
+	Status string `json:"status" binding:"required" example:"RUNNING_LOW"`
+}
+
+// TogglePantryMonitorRequest payload para alternar o monitoramento de item na despensa
+type TogglePantryMonitorRequest struct {
+	IsMonitored bool `json:"is_monitored" example:"true"`
+}
+
 // ErrorResponse modelo padrão para mensagens de erro
 type ErrorResponse struct {
 	Error string `json:"error" example:"mensagem descritiva do erro"`
@@ -86,7 +98,10 @@ type HTTPHandler struct {
 	analyticsService ports.AnalyticsService
 	userService      ports.UserService
 	authService      ports.AuthService
+	pantryService    ports.PantryService
 	storeRepo        ports.StoreRepository
+	cnpjService      ports.CNPJService
+	cepService       ports.CEPService
 	pool             *pgxpool.Pool
 }
 
@@ -95,7 +110,10 @@ func NewHTTPHandler(
 	analyticsService ports.AnalyticsService,
 	userService ports.UserService,
 	authService ports.AuthService,
+	pantryService ports.PantryService,
 	storeRepo ports.StoreRepository,
+	cnpjService ports.CNPJService,
+	cepService ports.CEPService,
 	pool *pgxpool.Pool,
 ) *HTTPHandler {
 	return &HTTPHandler{
@@ -103,7 +121,10 @@ func NewHTTPHandler(
 		analyticsService: analyticsService,
 		userService:      userService,
 		authService:      authService,
+		pantryService:    pantryService,
 		storeRepo:        storeRepo,
+		cnpjService:      cnpjService,
+		cepService:       cepService,
 		pool:             pool,
 	}
 }
@@ -146,11 +167,13 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			protected.POST("/users/:id/telegram-token", h.generateTelegramToken)
 			protected.DELETE("/users/:id/telegram", h.unlinkTelegram)
 
-			// Estabelecimentos
+			// Estabelecimentos, CNPJ & CEP
 			protected.GET("/stores", h.listStores)
 			protected.POST("/stores", h.createStore)
 			protected.PUT("/stores/:id", h.updateStore)
 			protected.DELETE("/stores/:id", h.deleteStore)
+			protected.GET("/cnpj/:cnpj", h.lookupCNPJ)
+			protected.GET("/cep/:cep", h.lookupCEP)
 
 			// Compras
 			protected.GET("/purchases", h.listPurchases)
@@ -173,8 +196,14 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			// Lista de Compras / Notificações
 			protected.POST("/shopping-list/send-email", h.sendShoppingListEmail)
 
+			// Despensa Inteligente & Previsão de Reabastecimento (Pantry Predictor)
+			protected.GET("/pantry", h.listPantryItems)
+			protected.PATCH("/pantry/:id/status", h.updatePantryItemStatus)
+			protected.PATCH("/pantry/:id/monitor", h.togglePantryItemMonitored)
+			protected.POST("/pantry/recalculate", h.recalculatePantry)
+
 			// Admin / Manutenção (Apenas ADMIN com confirmação explícita)
-			protected.POST("/admin/reset-database", RequireAdminMiddleware(), h.resetDatabase)
+			//protected.POST("/admin/reset-database", RequireAdminMiddleware(), h.resetDatabase)
 		}
 	}
 }
@@ -625,6 +654,90 @@ func (h *HTTPHandler) deleteStore(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "estabelecimento excluído com sucesso", "id": id})
+}
+
+// @Summary      Consultar CNPJ em API Pública
+// @Description  Consulta dados cadastrais de um estabelecimento através da API pública OpenCNPJ com validação matemática de dígitos verificadores
+// @Tags         Stores
+// @Security     BearerAuth
+// @Produce      json
+// @Param        cnpj  path      string  true  "CNPJ do estabelecimento (14 dígitos, aceita formato com pontuação)"
+// @Success      200   {object}  domain.CNPJDetails
+// @Failure      400   {object}  ErrorResponse  "CNPJ inválido"
+// @Failure      404   {object}  ErrorResponse  "CNPJ não localizado na base pública"
+// @Failure      502   {object}  ErrorResponse  "Provedor OpenCNPJ indisponível"
+// @Router       /cnpj/{cnpj} [get]
+func (h *HTTPHandler) lookupCNPJ(c *gin.Context) {
+	rawCNPJ := c.Param("cnpj")
+	if strings.TrimSpace(rawCNPJ) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "CNPJ é obrigatório"})
+		return
+	}
+
+	if h.cnpjService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Serviço de consulta de CNPJ não configurado"})
+		return
+	}
+
+	details, err := h.cnpjService.Lookup(c.Request.Context(), rawCNPJ)
+	if err != nil {
+		if errors.Is(err, opencnpj.ErrInvalidCNPJ) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, opencnpj.ErrCNPJNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "CNPJ não encontrado na base pública"})
+			return
+		}
+		observability.ErrorsTotal.WithLabelValues("upstream_cnpj").Inc()
+		slog.WarnContext(c.Request.Context(), "Falha na consulta externa do CNPJ", slog.String("cnpj", rawCNPJ), slog.Any("error", err))
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Não foi possível consultar os dados do CNPJ no momento. Tente novamente mais tarde."})
+		return
+	}
+
+	c.JSON(http.StatusOK, details)
+}
+
+// @Summary      Consultar CEP em API Pública
+// @Description  Consulta dados de endereço a partir de Código de Endereçamento Postal (CEP) via ViaCEP
+// @Tags         Stores
+// @Security     BearerAuth
+// @Produce      json
+// @Param        cep  path      string  true  "CEP (8 dígitos numéricos, com ou sem hífen)"
+// @Success      200  {object}  domain.CEPDetails
+// @Failure      400  {object}  ErrorResponse  "CEP inválido"
+// @Failure      404  {object}  ErrorResponse  "CEP não localizado na base pública dos Correios"
+// @Failure      502  {object}  ErrorResponse  "Provedor ViaCEP indisponível"
+// @Router       /cep/{cep} [get]
+func (h *HTTPHandler) lookupCEP(c *gin.Context) {
+	rawCEP := c.Param("cep")
+	if strings.TrimSpace(rawCEP) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "CEP é obrigatório"})
+		return
+	}
+
+	if h.cepService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Serviço de consulta de CEP não configurado"})
+		return
+	}
+
+	details, err := h.cepService.Lookup(c.Request.Context(), rawCEP)
+	if err != nil {
+		if errors.Is(err, viacep.ErrInvalidCEP) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if errors.Is(err, viacep.ErrCEPNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "CEP não encontrado na base pública dos Correios"})
+			return
+		}
+		observability.ErrorsTotal.WithLabelValues("upstream_cep").Inc()
+		slog.WarnContext(c.Request.Context(), "Falha na consulta externa do CEP", slog.String("cep", rawCEP), slog.Any("error", err))
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Não foi possível consultar os dados do CEP no momento. Tente novamente mais tarde."})
+		return
+	}
+
+	c.JSON(http.StatusOK, details)
 }
 
 // @Summary      Reiniciar dados operacionais do banco de dados
@@ -1179,4 +1292,112 @@ func (h *HTTPHandler) sendShoppingListEmail(c *gin.Context) {
 		"status":  "ok",
 		"message": fmt.Sprintf("Lista de compras enviada para %s com sucesso.", req.ToEmail),
 	})
+}
+
+// @Summary      Listar itens da despensa inteligente
+// @Description  Retorna o catálogo de produtos com projeção de consumo, status de estoque e melhor preço recente
+// @Tags         Pantry
+// @Security     BearerAuth
+// @Produce      json
+// @Success      200  {array}   domain.PantryItemView
+// @Failure      500  {object}  ErrorResponse
+// @Router       /pantry [get]
+func (h *HTTPHandler) listPantryItems(c *gin.Context) {
+	if h.pantryService == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "serviço de despensa não inicializado"})
+		return
+	}
+
+	items, err := h.pantryService.ListPantryItems(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, items)
+}
+
+// @Summary      Atualizar status de estoque do item
+// @Description  Permite ao usuário alternar manualmente o status entre IN_STOCK, RUNNING_LOW e OUT_OF_STOCK
+// @Tags         Pantry
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                     true  "UUID do item na despensa"
+// @Param        request  body      UpdatePantryStatusRequest  true  "Novo status"
+// @Success      200      {object}  MessageResponse
+// @Failure      400      {object}  ErrorResponse
+// @Failure      500      {object}  ErrorResponse
+// @Router       /pantry/{id}/status [patch]
+func (h *HTTPHandler) updatePantryItemStatus(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID inválido"})
+		return
+	}
+
+	var req UpdatePantryStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.pantryService.UpdateItemStatus(c.Request.Context(), id, domain.PantryItemStatus(req.Status)); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "Status atualizado com sucesso"})
+}
+
+// @Summary      Alternar monitoramento do item
+// @Description  Define se o item da despensa deve ser monitorado ativamente e receber previsões
+// @Tags         Pantry
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                      true  "UUID do item na despensa"
+// @Param        request  body      TogglePantryMonitorRequest  true  "Estado de monitoramento"
+// @Success      200      {object}  MessageResponse
+// @Failure      400      {object}  ErrorResponse
+// @Failure      500      {object}  ErrorResponse
+// @Router       /pantry/{id}/monitor [patch]
+func (h *HTTPHandler) togglePantryItemMonitored(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID inválido"})
+		return
+	}
+
+	var req TogglePantryMonitorRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.pantryService.ToggleItemMonitored(c.Request.Context(), id, req.IsMonitored); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "Monitoramento atualizado com sucesso"})
+}
+
+// @Summary      Recalcular previsões da despensa
+// @Description  Força o recálculo do algoritmo de consumo e datas previstas de término para todos os itens
+// @Tags         Pantry
+// @Security     BearerAuth
+// @Produce      json
+// @Success      200  {object}  MessageResponse
+// @Failure      500  {object}  ErrorResponse
+// @Router       /pantry/recalculate [post]
+func (h *HTTPHandler) recalculatePantry(c *gin.Context) {
+	if err := h.pantryService.RecalculateAllPantryItems(c.Request.Context()); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "Previsões da despensa recalculadas com sucesso"})
 }

@@ -20,6 +20,8 @@
     Lock
   } from '@lucide/svelte';
   import { Html5Qrcode, type CameraDevice } from 'html5-qrcode';
+  import type { CNPJDetails } from '../types';
+  import { searchCNPJ } from '../lib/cnpj';
   import { parseNfceFromText, type ParsedNfceInfo } from '../lib/nfce';
 
   interface Props {
@@ -45,6 +47,20 @@
 
   // Resultado do escaneamento
   let scannedInfo = $state<ParsedNfceInfo | null>(null);
+  let scannedStoreDetails = $state<CNPJDetails | null>(null);
+  let isSearchingStore = $state(false);
+
+  async function lookupScannedStore(cleanCnpj: string) {
+    if (!cleanCnpj || cleanCnpj.length !== 14) return;
+    isSearchingStore = true;
+    try {
+      scannedStoreDetails = await searchCNPJ(cleanCnpj);
+    } catch {
+      scannedStoreDetails = null;
+    } finally {
+      isSearchingStore = false;
+    }
+  }
 
   // Feedback sonoro e tátil de sucesso
   function playSuccessFeedback() {
@@ -311,6 +327,9 @@
       playSuccessFeedback();
       scannedInfo = parsed;
       safeStopAndClear();
+      if (parsed.storeCnpj) {
+        lookupScannedStore(parsed.storeCnpj);
+      }
     } else {
       errorMessage = 'QR Code lido, mas não contém uma chave de NFC-e válida (44 dígitos). Aponte para o QR Code fiscal.';
       setTimeout(() => {
@@ -359,6 +378,8 @@
 
   async function handleRescan() {
     scannedInfo = null;
+    scannedStoreDetails = null;
+    isSearchingStore = false;
     await tick();
     await startScanner();
   }
@@ -478,7 +499,19 @@
               <span class="text-[10px] text-slate-400 flex items-center gap-1">
                 <Building2 class="w-3 h-3 text-emerald-400" aria-hidden="true" /> CNPJ do Estabelecimento:
               </span>
-              <strong class="text-white font-mono tabular-nums text-xs mt-0.5 block">{scannedInfo.formattedCnpj || scannedInfo.storeCnpj}</strong>
+              <div class="flex items-center justify-between gap-2 mt-0.5">
+                <strong class="text-white font-mono tabular-nums text-xs">{scannedInfo.formattedCnpj || scannedInfo.storeCnpj}</strong>
+                {#if isSearchingStore}
+                  <span class="text-[10px] text-emerald-400/90 flex items-center gap-1 animate-pulse">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span>Buscando empresa…</span>
+                  </span>
+                {:else if scannedStoreDetails}
+                  <span class="text-[10px] font-semibold text-emerald-300 truncate max-w-[200px]" title={scannedStoreDetails.nome_fantasia || scannedStoreDetails.razao_social}>
+                    {scannedStoreDetails.nome_fantasia || scannedStoreDetails.razao_social}
+                  </span>
+                {/if}
+              </div>
             </div>
 
             <div class="p-2.5 bg-slate-900/60 border border-slate-800 rounded-xl">

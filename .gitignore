@@ -2,3 +2,7 @@
 
 /.agents
 /.superpowers
+/tmp
+*.exe
+
+

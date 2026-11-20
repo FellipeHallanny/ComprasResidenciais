@@ -1,6 +1,76 @@
 basePath: /api/v1
 definitions:
-  ComprasResidenciais_internal_core_domain.CanonicalProduct:
+  domain.CEPDetails:
+    properties:
+      bairro:
+        type: string
+      cep:
+        type: string
+      complemento:
+        type: string
+      ddd:
+        type: string
+      estado:
+        type: string
+      formatted_address:
+        type: string
+      formatted_cep:
+        type: string
+      ibge:
+        type: string
+      localidade:
+        type: string
+      logradouro:
+        type: string
+      regiao:
+        type: string
+      uf:
+        type: string
+    type: object
+  domain.CNPJDetails:
+    properties:
+      bairro:
+        type: string
+      cep:
+        type: string
+      cnae_principal:
+        type: string
+      cnpj:
+        type: string
+      complemento:
+        type: string
+      data_situacao_cadastral:
+        type: string
+      email:
+        type: string
+      formatted_address:
+        type: string
+      formatted_cep:
+        type: string
+      formatted_cnpj:
+        type: string
+      logradouro:
+        type: string
+      matriz_filial:
+        type: string
+      municipio:
+        type: string
+      nome_fantasia:
+        type: string
+      numero:
+        type: string
+      razao_social:
+        type: string
+      situacao_cadastral:
+        type: string
+      telefone:
+        type: string
+      tipo_logradouro:
+        type: string
+      uf:
+        type: string
+    type: object
+  domain.CanonicalProduct:
     properties:
       base_unit:
         description: '"kg", "L", "un"'
@@ -18,7 +88,7 @@ definitions:
       updated_at:
         type: string
     type: object
-  ComprasResidenciais_internal_core_domain.CatalogItemView:
+  domain.CatalogItemView:
     properties:
       base_unit:
         type: string
@@ -47,7 +117,7 @@ definitions:
       total_purchases:
         type: integer
     type: object
-  ComprasResidenciais_internal_core_domain.GlobalSummaryView:
+  domain.GlobalSummaryView:
     properties:
       current_month_total:
         type: number
@@ -57,12 +127,12 @@ definitions:
         type: object
       top_stores:
         items:
-          $ref: '#/definitions/ComprasResidenciais_internal_core_domain.StoreShareMetric'
+          $ref: '#/definitions/domain.StoreShareMetric'
         type: array
       total_purchases:
         type: integer
     type: object
-  ComprasResidenciais_internal_core_domain.LoginRequest:
+  domain.LoginRequest:
     properties:
       email:
         type: string
@@ -72,14 +142,14 @@ definitions:
     - email
     - password
     type: object
-  ComprasResidenciais_internal_core_domain.LoginResponse:
+  domain.LoginResponse:
     properties:
       token:
         type: string
       user:
-        $ref: '#/definitions/ComprasResidenciais_internal_core_domain.User'
+        $ref: '#/definitions/domain.User'
     type: object
-  ComprasResidenciais_internal_core_domain.MonthlyPriceOscillation:
+  domain.MonthlyPriceOscillation:
     properties:
       base_unit:
         type: string
@@ -87,12 +157,63 @@ definitions:
         type: string
       periods:
         items:
-          $ref: '#/definitions/ComprasResidenciais_internal_core_domain.PeriodMetric'
+          $ref: '#/definitions/domain.PeriodMetric'
         type: array
       product_name:
         type: string
     type: object
-  ComprasResidenciais_internal_core_domain.PeriodMetric:
+  domain.PantryItemStatus:
+    enum:
+    - IN_STOCK
+    - RUNNING_LOW
+    - OUT_OF_STOCK
+    type: string
+    x-enum-varnames:
+    - PantryStatusInStock
+    - PantryStatusRunningLow
+    - PantryStatusOutOfStock
+  domain.PantryItemView:
+    properties:
+      alert_threshold_days:
+        type: integer
+      avg_cycle_days:
+        type: number
+      base_unit:
+        type: string
+      canonical_product_id:
+        type: string
+      category:
+        type: string
+      cheapest_package_info:
+        type: string
+      cheapest_store_name:
+        type: string
+      daily_consumption_rate:
+        type: number
+      days_remaining:
+        type: integer
+      id:
+        type: string
+      is_monitored:
+        type: boolean
+      last_purchase_quantity:
+        type: number
+      last_purchased_at:
+        type: string
+      lowest_price_per_unit:
+        type: number
+      manual_override_at:
+        type: string
+      predicted_depletion_at:
+        type: string
+      product_name:
+        type: string
+      status:
+        $ref: '#/definitions/domain.PantryItemStatus'
+      total_purchases:
+        type: integer
+    type: object
+  domain.PeriodMetric:
     properties:
       average_price:
         description: R$ por unidade base
@@ -103,7 +224,7 @@ definitions:
       total_count:
         type: integer
     type: object
-  ComprasResidenciais_internal_core_domain.PriceComparisonView:
+  domain.PriceComparisonView:
     properties:
       average_price_per_unit:
         type: number
@@ -128,10 +249,10 @@ definitions:
         type: string
       recent_purchases:
         items:
-          $ref: '#/definitions/ComprasResidenciais_internal_core_domain.RecentItemPurchase'
+          $ref: '#/definitions/domain.RecentItemPurchase'
         type: array
     type: object
-  ComprasResidenciais_internal_core_domain.Purchase:
+  domain.Purchase:
     properties:
       created_at:
         type: string
@@ -141,14 +262,14 @@ definitions:
         type: string
       items:
         items:
-          $ref: '#/definitions/ComprasResidenciais_internal_core_domain.PurchaseItem'
+          $ref: '#/definitions/domain.PurchaseItem'
         type: array
       origin:
-        $ref: '#/definitions/ComprasResidenciais_internal_core_domain.PurchaseOrigin'
+        $ref: '#/definitions/domain.PurchaseOrigin'
       purchased_at:
         type: string
       status:
-        $ref: '#/definitions/ComprasResidenciais_internal_core_domain.PurchaseStatus'
+        $ref: '#/definitions/domain.PurchaseStatus'
       store_id:
         type: string
       total_amount:
@@ -158,7 +279,7 @@ definitions:
       user_id:
         type: string
     type: object
-  ComprasResidenciais_internal_core_domain.PurchaseItem:
+  domain.PurchaseItem:
     properties:
       canonical_product_id:
         type: string
@@ -195,17 +316,21 @@ definitions:
       updated_at:
         type: string
     type: object
-  ComprasResidenciais_internal_core_domain.PurchaseOrigin:
+  domain.PurchaseOrigin:
     enum:
     - LLM
     - SEFAZ
     - MANUAL
+    - VOICE
+    - TELEGRAM
     type: string
     x-enum-varnames:
     - PurchaseOriginLLM
     - PurchaseOriginSefaz
     - PurchaseOriginManual
-  ComprasResidenciais_internal_core_domain.PurchaseStatus:
+    - PurchaseOriginVoice
+    - PurchaseOriginTelegram
+  domain.PurchaseStatus:
     enum:
     - DRAFT
     - CONFIRMED
@@ -213,7 +338,7 @@ definitions:
     x-enum-varnames:
     - PurchaseStatusDraft
     - PurchaseStatusConfirmed
-  ComprasResidenciais_internal_core_domain.RecentItemPurchase:
+  domain.RecentItemPurchase:
     properties:
       buyer_name:
         type: string
@@ -233,7 +358,7 @@ definitions:
       total_price:
         type: number
     type: object
-  ComprasResidenciais_internal_core_domain.SetupAdminRequest:
+  domain.SetupAdminRequest:
     properties:
       email:
         type: string
@@ -247,7 +372,7 @@ definitions:
     - name
     - password
     type: object
-  ComprasResidenciais_internal_core_domain.Store:
+  domain.Store:
     properties:
       address:
         type: string
@@ -262,7 +387,7 @@ definitions:
       updated_at:
         type: string
     type: object
-  ComprasResidenciais_internal_core_domain.StoreShareMetric:
+  domain.StoreShareMetric:
     properties:
       percentage:
         type: number
@@ -271,26 +396,35 @@ definitions:
       total_spent:
         type: number
     type: object
-  ComprasResidenciais_internal_core_domain.User:
+  domain.User:
     properties:
       created_at:
+        description: 24 bytes
         type: string
       email:
         type: string
       id:
+        description: 16 bytes
         type: string
       is_blocked:
+        description: 1 byte + 7 bytes trailing padding
         type: boolean
       name:
+        description: 16 bytes
         type: string
       phone:
         type: string
       role:
         type: string
+      telegram_chat_id:
+        type: integer
+      telegram_username:
+        type: string
       updated_at:
+        description: 24 bytes
         type: string
     type: object
-  internal_adapters_handlers_http.CreateUserRequest:
+  http.CreateUserRequest:
     properties:
       email:
         example: carlos@email.com
@@ -310,13 +444,13 @@ definitions:
     required:
     - name
     type: object
-  internal_adapters_handlers_http.ErrorResponse:
+  http.ErrorResponse:
     properties:
       error:
-        example: mensagem detalhada do erro
+        example: mensagem descritiva do erro
         type: string
     type: object
-  internal_adapters_handlers_http.MessageResponse:
+  http.MessageResponse:
     properties:
       message:
         example: Operação executada com sucesso
@@ -325,7 +459,7 @@ definitions:
         example: ok
         type: string
     type: object
-  internal_adapters_handlers_http.ProcessFiscalKeyRequest:
+  http.ProcessFiscalKeyRequest:
     properties:
       fiscal_key:
         example: "35240100000000000000650010000000011000000018"
@@ -333,7 +467,15 @@ definitions:
     required:
     - fiscal_key
     type: object
-  internal_adapters_handlers_http.SendShoppingListEmailRequest:
+  http.ResetDatabaseRequest:
+    properties:
+      confirm:
+        example: CONFIRMAR_RESET
+        type: string
+    required:
+    - confirm
+    type: object
+  http.SendShoppingListEmailRequest:
     properties:
       content:
         example: |-
@@ -352,7 +494,7 @@ definitions:
     - subject
     - to_email
     type: object
-  internal_adapters_handlers_http.StoreRequest:
+  http.StoreRequest:
     properties:
       address:
         example: Av. Paulista, 1000 - Bela Vista, São Paulo - SP
@@ -366,7 +508,21 @@ definitions:
     required:
     - name
     type: object
-  internal_adapters_handlers_http.UpdateUserRequest:
+  http.TogglePantryMonitorRequest:
+    properties:
+      is_monitored:
+        example: true
+        type: boolean
+    type: object
+  http.UpdatePantryStatusRequest:
+    properties:
+      status:
+        example: RUNNING_LOW
+        type: string
+    required:
+    - status
+    type: object
+  http.UpdateUserRequest:
     properties:
       email:
         example: carlos@email.com
@@ -405,26 +561,39 @@ info:
 paths:
   /admin/reset-database:
     post:
-      description: Efetua truncate em cascata de todas as tabelas operacionais (Requer
-        ADMIN)
+      consumes:
+      - application/json
+      description: Efetua truncate nas tabelas de compras, itens, catálogo e lojas
+        preservando os moradores e acessos (Requer ADMIN e payload de confirmação)
+      parameters:
+      - description: Confirmação da operação
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/http.ResetDatabaseRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.MessageResponse'
+            $ref: '#/definitions/http.MessageResponse'
+        "400":
+          description: Confirmação inválida
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
         "403":
           description: Requer ADMIN
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Reiniciar banco de dados
+      summary: Reiniciar dados operacionais do banco de dados
       tags:
       - Admin
   /analytics/catalog-prices:
@@ -438,12 +607,12 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/ComprasResidenciais_internal_core_domain.CatalogItemView'
+              $ref: '#/definitions/domain.CatalogItemView'
             type: array
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Catálogo de produtos com preços de referência
@@ -465,15 +634,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.PriceComparisonView'
+            $ref: '#/definitions/domain.PriceComparisonView'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Comparativo de preços de produto
@@ -495,15 +664,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.MonthlyPriceOscillation'
+            $ref: '#/definitions/domain.MonthlyPriceOscillation'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Oscilação mensal de preços
@@ -526,12 +695,12 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/ComprasResidenciais_internal_core_domain.CanonicalProduct'
+              $ref: '#/definitions/domain.CanonicalProduct'
             type: array
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Busca semântica de produtos (pgvector)
@@ -547,11 +716,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.GlobalSummaryView'
+            $ref: '#/definitions/domain.GlobalSummaryView'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Resumo analítico global
@@ -569,22 +738,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/ComprasResidenciais_internal_core_domain.LoginRequest'
+          $ref: '#/definitions/domain.LoginRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.LoginResponse'
+            $ref: '#/definitions/domain.LoginResponse'
         "400":
           description: E-mail e senha são obrigatórios
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "401":
           description: Credenciais inválidas
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       summary: Autenticar morador
       tags:
       - Auth
@@ -597,11 +766,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.User'
+            $ref: '#/definitions/domain.User'
         "401":
           description: Usuário não autenticado
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Obter perfil do usuário conectado
@@ -619,18 +788,18 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/ComprasResidenciais_internal_core_domain.SetupAdminRequest'
+          $ref: '#/definitions/domain.SetupAdminRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.LoginResponse'
+            $ref: '#/definitions/domain.LoginResponse'
         "400":
           description: Dados inválidos ou admin já cadastrado
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       summary: Cadastrar administrador inicial
       tags:
       - Auth
@@ -649,10 +818,78 @@ paths:
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       summary: Status de configuração de autenticação
       tags:
       - Auth
+  /cep/{cep}:
+    get:
+      description: Consulta dados de endereço a partir de Código de Endereçamento
+        Postal (CEP) via ViaCEP
+      parameters:
+      - description: CEP (8 dígitos numéricos, com ou sem hífen)
+        in: path
+        name: cep
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.CEPDetails'
+        "400":
+          description: CEP inválido
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: CEP não localizado na base pública dos Correios
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "502":
+          description: Provedor ViaCEP indisponível
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Consultar CEP em API Pública
+      tags:
+      - Stores
+  /cnpj/{cnpj}:
+    get:
+      description: Consulta dados cadastrais de um estabelecimento através da API
+        pública OpenCNPJ com validação matemática de dígitos verificadores
+      parameters:
+      - description: CNPJ do estabelecimento (14 dígitos, aceita formato com pontuação)
+        in: path
+        name: cnpj
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.CNPJDetails'
+        "400":
+          description: CNPJ inválido
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: CNPJ não localizado na base pública
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "502":
+          description: Provedor OpenCNPJ indisponível
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Consultar CNPJ em API Pública
+      tags:
+      - Stores
   /health:
     get:
       description: Retorna o status operacional da aplicação e timestamp atual
@@ -667,6 +904,124 @@ paths:
       summary: Health Check
       tags:
       - System
+  /pantry:
+    get:
+      description: Retorna o catálogo de produtos com projeção de consumo, status
+        de estoque e melhor preço recente
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/domain.PantryItemView'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Listar itens da despensa inteligente
+      tags:
+      - Pantry
+  /pantry/{id}/monitor:
+    patch:
+      consumes:
+      - application/json
+      description: Define se o item da despensa deve ser monitorado ativamente e receber
+        previsões
+      parameters:
+      - description: UUID do item na despensa
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Estado de monitoramento
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/http.TogglePantryMonitorRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Alternar monitoramento do item
+      tags:
+      - Pantry
+  /pantry/{id}/status:
+    patch:
+      consumes:
+      - application/json
+      description: Permite ao usuário alternar manualmente o status entre IN_STOCK,
+        RUNNING_LOW e OUT_OF_STOCK
+      parameters:
+      - description: UUID do item na despensa
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Novo status
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/http.UpdatePantryStatusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Atualizar status de estoque do item
+      tags:
+      - Pantry
+  /pantry/recalculate:
+    post:
+      description: Força o recálculo do algoritmo de consumo e datas previstas de
+        término para todos os itens
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.MessageResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Recalcular previsões da despensa
+      tags:
+      - Pantry
   /purchases:
     get:
       description: Retorna a lista paginada de compras registradas
@@ -686,18 +1041,60 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Purchase'
+              $ref: '#/definitions/domain.Purchase'
             type: array
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Listar histórico de compras
       tags:
       - Purchases
   /purchases/{id}:
+    delete:
+      description: Exclui permanentemente uma compra e todos os seus itens (Requer
+        privilégio de ADMIN)
+      parameters:
+      - description: ID da compra (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Excluir compra
+      tags:
+      - Purchases
     get:
       description: Retorna os dados completos de uma compra e seus itens pelo ID
       parameters:
@@ -712,18 +1109,64 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Purchase'
+            $ref: '#/definitions/domain.Purchase'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Obter detalhes da compra
+      tags:
+      - Purchases
+    put:
+      consumes:
+      - application/json
+      description: Permite que um administrador edite itens, valores, data ou estabelecimento
+        de uma compra já salva, recalculando automaticamente o valor total da nota
+        e os preços unitários normalizados
+      parameters:
+      - description: ID da compra (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Dados revisados da compra
+        in: body
+        name: purchase
+        required: true
+        schema:
+          $ref: '#/definitions/domain.Purchase'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/domain.Purchase'
+        "400":
+          description: Dados inválidos
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: 'Acesso negado: operação exclusiva para administradores'
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: Compra não encontrada
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Editar compra registrada (Apenas Administrador)
       tags:
       - Purchases
   /purchases/{id}/confirm:
@@ -743,21 +1186,69 @@ paths:
         name: purchase
         required: true
         schema:
-          $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Purchase'
+          $ref: '#/definitions/domain.Purchase'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Purchase'
+            $ref: '#/definitions/domain.Purchase'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Confirmar rascunho de compra
+      tags:
+      - Purchases
+  /purchases/{id}/items/{itemId}:
+    delete:
+      description: Exclui um item específico de uma compra e recalcula o valor total
+        da nota (Requer privilégio de ADMIN)
+      parameters:
+      - description: ID da compra (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: ID do item da compra (UUID)
+        in: path
+        name: itemId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Excluir item da compra
       tags:
       - Purchases
   /purchases/manual:
@@ -772,18 +1263,18 @@ paths:
         name: purchase
         required: true
         schema:
-          $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Purchase'
+          $ref: '#/definitions/domain.Purchase'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Purchase'
+            $ref: '#/definitions/domain.Purchase'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Cadastrar compra manual
@@ -801,22 +1292,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_adapters_handlers_http.ProcessFiscalKeyRequest'
+          $ref: '#/definitions/http.ProcessFiscalKeyRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Purchase'
+            $ref: '#/definitions/domain.Purchase'
         "400":
           description: Chave inválida ou dígito verificador incorreto
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Consultar chave NFC-e na SEFAZ
@@ -830,7 +1321,7 @@ paths:
         extração multimodal inteligente de itens, quantidades e valores criando um
         rascunho (Draft)
       parameters:
-      - description: Arquivo de imagem ou PDF do cupom fiscal
+      - description: Arquivo de imagem ou PDF do cupom fiscal (máximo 10MB)
         in: formData
         name: file
         required: true
@@ -841,15 +1332,19 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Purchase'
+            $ref: '#/definitions/domain.Purchase'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
+        "413":
+          description: Arquivo excede o limite máximo permitido de 10MB
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Processar cupom fiscal com IA Gemini Vision
@@ -866,18 +1361,18 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_adapters_handlers_http.SendShoppingListEmailRequest'
+          $ref: '#/definitions/http.SendShoppingListEmailRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.MessageResponse'
+            $ref: '#/definitions/http.MessageResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Enviar lista de compras por e-mail
@@ -893,12 +1388,12 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Store'
+              $ref: '#/definitions/domain.Store'
             type: array
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Listar estabelecimentos
@@ -914,22 +1409,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_adapters_handlers_http.StoreRequest'
+          $ref: '#/definitions/http.StoreRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Store'
+            $ref: '#/definitions/domain.Store'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Cadastrar estabelecimento
@@ -950,15 +1445,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.MessageResponse'
+            $ref: '#/definitions/http.MessageResponse'
         "404":
           description: Estabelecimento não encontrado
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Excluir estabelecimento
@@ -980,26 +1475,26 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_adapters_handlers_http.StoreRequest'
+          $ref: '#/definitions/http.StoreRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.Store'
+            $ref: '#/definitions/domain.Store'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "404":
           description: Estabelecimento não encontrado
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Atualizar estabelecimento
@@ -1015,12 +1510,12 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/ComprasResidenciais_internal_core_domain.User'
+              $ref: '#/definitions/domain.User'
             type: array
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Listar moradores
@@ -1037,22 +1532,22 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_adapters_handlers_http.CreateUserRequest'
+          $ref: '#/definitions/http.CreateUserRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.User'
+            $ref: '#/definitions/domain.User'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Cadastrar novo morador
@@ -1073,19 +1568,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.MessageResponse'
+            $ref: '#/definitions/http.MessageResponse'
         "403":
           description: Apenas administradores
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "404":
           description: Usuário não encontrado
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Excluir morador
@@ -1107,33 +1602,97 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_adapters_handlers_http.UpdateUserRequest'
+          $ref: '#/definitions/http.UpdateUserRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/ComprasResidenciais_internal_core_domain.User'
+            $ref: '#/definitions/domain.User'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "403":
           description: Apenas administradores podem alterar permissões ou bloquear
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "404":
           description: Usuário não encontrado
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_adapters_handlers_http.ErrorResponse'
+            $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Atualizar dados do morador
+      tags:
+      - Users
+  /users/{id}/telegram:
+    delete:
+      description: Remove a vinculação do Telegram da conta do morador
+      parameters:
+      - description: ID do usuário (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Desvincular Telegram
+      tags:
+      - Users
+  /users/{id}/telegram-token:
+    post:
+      description: Gera código numérico de 6 dígitos temporário (15 min) para vincular
+        ao Bot do Telegram
+      parameters:
+      - description: ID do usuário (UUID)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Gerar código de vinculação do Telegram
       tags:
       - Users
 securityDefinitions:

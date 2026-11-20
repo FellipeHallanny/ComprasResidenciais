@@ -17,6 +17,7 @@ import (
 	"ComprasResidenciais/internal/core/ports"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	"github.com/google/uuid"
 )
 
 var fiscalKeyRegex = regexp.MustCompile(`^[0-9]{44}$`)
@@ -27,8 +28,14 @@ type BotHandler struct {
 	purchaseService  ports.PurchaseService
 	userService      ports.UserService
 	analyticsService ports.AnalyticsService
+	pantryService    ports.PantryService
 	httpClient       *http.Client
 	pendingDrafts    sync.Map // chave: chatID (int64), valor: *domain.Purchase
+}
+
+// SetPantryService configura o serviço de despensa inteligente para interação com o bot
+func (b *BotHandler) SetPantryService(ps ports.PantryService) {
+	b.pantryService = ps
 }
 
 // NewBotHandler cria uma nova instância do adaptador do Telegram
@@ -458,6 +465,12 @@ func (b *BotHandler) handleCallbackQuery(ctx context.Context, query *tgbotapi.Ca
 	callback := tgbotapi.NewCallback(query.ID, "")
 	_, _ = b.bot.Request(callback)
 
+	// Tratamento de callbacks da Despensa Inteligente
+	if strings.HasPrefix(data, "pantry:") {
+		b.handlePantryCallback(ctx, query)
+		return
+	}
+
 	val, ok := b.pendingDrafts.Load(chatID)
 	if !ok || val == nil {
 		b.reply(chatID, "⚠️ Não há nenhuma compra pendente de confirmação no momento.")
@@ -505,6 +518,100 @@ func (b *BotHandler) handleCallbackQuery(ctx context.Context, query *tgbotapi.Ca
 		editMsg := tgbotapi.NewEditMessageText(chatID, query.Message.MessageID, "❌ Compra cancelada e descartada.")
 		_, _ = b.bot.Send(editMsg)
 	}
+}
+
+func (b *BotHandler) handlePantryCallback(ctx context.Context, query *tgbotapi.CallbackQuery) {
+	chatID := query.Message.Chat.ID
+	data := query.Data
+	parts := strings.Split(data, ":")
+	if len(parts) < 3 {
+		return
+	}
+	action := parts[1]
+	targetID := parts[2]
+
+	switch action {
+	case "add":
+		b.replyMarkdown(chatID, "🛒 Item adicionado com sucesso à Lista de Compras da residência!")
+		edit := tgbotapi.NewEditMessageReplyMarkup(chatID, query.Message.MessageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
+		_, _ = b.bot.Send(edit)
+
+	case "postpone":
+		if b.pantryService != nil {
+			id, err := uuid.Parse(targetID)
+			if err == nil {
+				_ = b.pantryService.UpdateItemStatus(ctx, id, domain.PantryStatusInStock)
+			}
+		}
+		b.replyMarkdown(chatID, "🟢 Perfeito! Registramos que ainda há estoque suficiente.")
+		edit := tgbotapi.NewEditMessageReplyMarkup(chatID, query.Message.MessageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
+		_, _ = b.bot.Send(edit)
+
+	case "empty":
+		if b.pantryService != nil {
+			id, err := uuid.Parse(targetID)
+			if err == nil {
+				_ = b.pantryService.UpdateItemStatus(ctx, id, domain.PantryStatusOutOfStock)
+			}
+		}
+		b.replyMarkdown(chatID, "🔴 Marcado como *Esgotado*! O item já foi priorizado para reabastecimento.")
+		edit := tgbotapi.NewEditMessageReplyMarkup(chatID, query.Message.MessageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
+		_, _ = b.bot.Send(edit)
+	}
+}
+
+// SendPantryAlert envia alerta proativo de previsão de esgotamento para todos os moradores com Telegram vinculado
+func (b *BotHandler) SendPantryAlert(ctx context.Context, alert domain.PantryAlertItem) error {
+	if b.bot == nil {
+		return nil
+	}
+
+	users, err := b.userService.ListUsers(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to list users for pantry alert: %w", err)
+	}
+
+	avgText := ""
+	if alert.AvgCycleDays != nil && *alert.AvgCycleDays > 0 {
+		avgText = fmt.Sprintf("\n📊 Consumo médio da casa: 1 reposição a cada %.0f dias.", *alert.AvgCycleDays)
+	}
+
+	priceText := ""
+	if alert.LowestPricePerUnit > 0 && alert.CheapestStoreName != "" {
+		pkgInfo := alert.CheapestPackageInfo
+		if pkgInfo == "" {
+			pkgInfo = alert.BaseUnit
+		}
+		priceText = fmt.Sprintf("\n🏪 O *%s* está com o menor preço recente:\n   👉 *R$ %.2f* (%s)", alert.CheapestStoreName, alert.LowestPricePerUnit, pkgInfo)
+	}
+
+	msgText := fmt.Sprintf("☕ *Atenção: O %s da casa deve acabar em %d dias.*%s%s",
+		alert.ProductName,
+		alert.DaysRemaining,
+		avgText,
+		priceText,
+	)
+
+	keyboard := tgbotapi.NewInlineKeyboardMarkup(
+		tgbotapi.NewInlineKeyboardRow(
+			tgbotapi.NewInlineKeyboardButtonData("🛒 Adicionar à Lista", fmt.Sprintf("pantry:add:%s", alert.CanonicalProductID)),
+			tgbotapi.NewInlineKeyboardButtonData("🟢 Ainda temos", fmt.Sprintf("pantry:postpone:%s", alert.PantryItemID)),
+			tgbotapi.NewInlineKeyboardButtonData("🔴 Já acabou", fmt.Sprintf("pantry:empty:%s", alert.PantryItemID)),
+		),
+	)
+
+	for _, u := range users {
+		if u.TelegramChatID != nil && *u.TelegramChatID != 0 {
+			msg := tgbotapi.NewMessage(*u.TelegramChatID, msgText)
+			msg.ParseMode = "Markdown"
+			msg.ReplyMarkup = keyboard
+			if _, err := b.bot.Send(msg); err != nil {
+				log.Printf("[Telegram Bot] Erro ao enviar alerta de despensa para chat %d: %v", *u.TelegramChatID, err)
+			}
+		}
+	}
+
+	return nil
 }
 
 // downloadFile baixa arquivos do Telegram com retentativas automáticas e reconexão resiliente

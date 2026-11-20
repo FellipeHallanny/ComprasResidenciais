@@ -288,3 +288,70 @@ func ValidateFiscalKey(key string) bool {
 
 	return calculatedDV == expectedDV
 }
+
+// PantryItemStatus indica o nível atual do estoque do produto na residência
+type PantryItemStatus string
+
+const (
+	PantryStatusInStock    PantryItemStatus = "IN_STOCK"
+	PantryStatusRunningLow PantryItemStatus = "RUNNING_LOW"
+	PantryStatusOutOfStock PantryItemStatus = "OUT_OF_STOCK"
+)
+
+// PantryItem representa o estado e a previsão de consumo de um item na despensa da residência
+type PantryItem struct {
+	CreatedAt            time.Time        `json:"created_at"`
+	UpdatedAt            time.Time        `json:"updated_at"`
+	LastPurchasedAt      *time.Time       `json:"last_purchased_at,omitempty"`
+	PredictedDepletionAt *time.Time       `json:"predicted_depletion_at,omitempty"`
+	LastAlertedAt        *time.Time       `json:"last_alerted_at,omitempty"`
+	ManualOverrideAt     *time.Time       `json:"manual_override_at,omitempty"`
+	AvgCycleDays         *float64         `json:"avg_cycle_days,omitempty"`
+	DailyConsumptionRate *float64         `json:"daily_consumption_rate,omitempty"`
+	LastPurchaseQuantity *float64         `json:"last_purchase_quantity,omitempty"`
+	ID                   uuid.UUID        `json:"id"`
+	CanonicalProductID   uuid.UUID        `json:"canonical_product_id"`
+	Status               PantryItemStatus `json:"status"`
+	AlertThresholdDays   int              `json:"alert_threshold_days"`
+	IsMonitored          bool             `json:"is_monitored"`
+}
+
+// DaysRemaining calcula quantos dias restam até a data prevista de esgotamento.
+// Retorna nil se não houver previsão de término.
+func (p *PantryItem) DaysRemaining(now time.Time) *int {
+	if p.PredictedDepletionAt == nil {
+		return nil
+	}
+	diff := p.PredictedDepletionAt.Sub(now)
+	days := int(diff.Hours() / 24)
+	return &days
+}
+
+// EvaluateStatus avalia o status adequado do estoque com base na data prevista de término
+// respeitando override manual recente ou atualizando conforme o tempo transcorrido.
+func (p *PantryItem) EvaluateStatus(now time.Time) PantryItemStatus {
+	// Se houver override manual e não tiver havido nova compra posterior ao override, mantém status manual
+	if p.ManualOverrideAt != nil && p.LastPurchasedAt != nil && p.ManualOverrideAt.After(*p.LastPurchasedAt) {
+		return p.Status
+	}
+
+	days := p.DaysRemaining(now)
+	if days == nil {
+		if p.Status == "" {
+			return PantryStatusInStock
+		}
+		return p.Status
+	}
+
+	if *days <= 0 {
+		return PantryStatusOutOfStock
+	}
+	threshold := p.AlertThresholdDays
+	if threshold <= 0 {
+		threshold = 3
+	}
+	if *days <= threshold {
+		return PantryStatusRunningLow
+	}
+	return PantryStatusInStock
+}

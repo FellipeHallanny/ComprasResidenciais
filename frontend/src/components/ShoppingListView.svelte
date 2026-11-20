@@ -16,9 +16,10 @@
     ArrowUpDown,
     ArrowDownAZ,
     ArrowUpAZ,
-    Calendar
+    Calendar,
+    Boxes
   } from '@lucide/svelte';
-  import type { User, CatalogItemView, SelectedShoppingItem } from '../types';
+  import type { User, CatalogItemView, SelectedShoppingItem, PantryItemView } from '../types';
   import { api } from '../lib/api';
   import ShoppingListModal from './ShoppingListModal.svelte';
 
@@ -29,6 +30,7 @@
   let { users }: Props = $props();
 
   let catalog = $state<CatalogItemView[]>([]);
+  let pantryAlerts = $state<PantryItemView[]>([]);
   let loading = $state(true);
   let errorMessage = $state('');
 
@@ -49,16 +51,34 @@
   // Controle do modal de conferência / envio
   let isModalOpen = $state(false);
 
-  // Carrega catálogo com preços otimizados
+  // Carrega catálogo com preços otimizados e alertas da despensa
   async function loadCatalog() {
     loading = true;
     errorMessage = '';
     try {
-      catalog = await api.getCatalogWithPrices();
+      const [catData, pantryData] = await Promise.all([
+        api.getCatalogWithPrices(),
+        api.getPantryItems().catch(() => [])
+      ]);
+      catalog = catData;
+      if (Array.isArray(pantryData)) {
+        pantryAlerts = pantryData.filter(
+          (it) => it.is_monitored && (it.status === 'OUT_OF_STOCK' || it.status === 'RUNNING_LOW')
+        );
+      }
     } catch (err: any) {
       errorMessage = err.message || 'Falha ao carregar catálogo de produtos.';
     } finally {
       loading = false;
+    }
+  }
+
+  function selectAllPantryAlerts() {
+    for (const alert of pantryAlerts) {
+      const found = catalog.find((c) => c.id === alert.canonical_product_id);
+      if (found && !selectedMap[found.id]) {
+        selectedMap[found.id] = { product: found, desired_quantity: 1 };
+      }
     }
   }
 
@@ -257,6 +277,36 @@
       {/if}
     </div>
   </div>
+
+  <!-- Alerta da Despensa Inteligente (Pantry Predictor) -->
+  {#if pantryAlerts.length > 0}
+    <div class="p-4 bg-amber-500/10 border border-amber-500/25 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+      <div class="flex items-center gap-3">
+        <div class="p-2.5 bg-amber-500/20 text-amber-400 rounded-lg shrink-0">
+          <Boxes class="w-5 h-5" />
+        </div>
+        <div>
+          <p class="text-sm font-semibold text-white flex items-center gap-2">
+            <span>{pantryAlerts.length} {pantryAlerts.length === 1 ? 'item da despensa precisa' : 'itens da despensa precisam'} de reposição</span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
+              Despensa Inteligente
+            </span>
+          </p>
+          <p class="text-xs text-slate-400 mt-0.5">
+            {pantryAlerts.map((it) => it.product_name).slice(0, 4).join(', ')}{pantryAlerts.length > 4 ? ` e mais ${pantryAlerts.length - 4}...` : ''}
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        onclick={selectAllPantryAlerts}
+        class="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold rounded-lg text-xs transition-colors shrink-0 cursor-pointer shadow-xs flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+      >
+        <Plus class="w-3.5 h-3.5 stroke-[2.5]" />
+        <span>Adicionar Todos à Lista</span>
+      </button>
+    </div>
+  {/if}
 
   <!-- Messages -->
   {#if errorMessage}

@@ -24,10 +24,12 @@
   import HouseholdUsers from './components/HouseholdUsers.svelte';
   import StoresView from './components/StoresView.svelte';
   import ShoppingListView from './components/ShoppingListView.svelte';
+  import PantryView from './components/PantryView.svelte';
   import { Users, Store as StoreIcon, CheckCircle2 } from '@lucide/svelte';
 
   // Active view tab
-  let activeTab = $state<'dashboard' | 'purchases' | 'shopping-list' | 'household' | 'stores'>('dashboard');
+  let activeTab = $state<'dashboard' | 'purchases' | 'pantry' | 'shopping-list' | 'household' | 'stores'>('dashboard');
+  let pantryAlertCount = $state(0);
 
   // Modal open & editing state
   let isPurchaseModalOpen = $state(false);
@@ -58,17 +60,21 @@
     loadingPurchases = true;
 
     try {
-      const [sumRes, usersRes, storesRes, purchasesRes] = await Promise.all([
+      const [sumRes, usersRes, storesRes, purchasesRes, pantryRes] = await Promise.all([
         api.getSummary().catch(() => null),
         api.getUsers().catch(() => []),
         api.getStores().catch(() => []),
         api.getPurchases(50).catch(() => []),
+        api.getPantryItems().catch(() => []),
       ]);
 
       summary = sumRes;
       users = Array.isArray(usersRes) ? usersRes : [];
       stores = Array.isArray(storesRes) ? storesRes : [];
       purchases = Array.isArray(purchasesRes) ? purchasesRes : [];
+      if (Array.isArray(pantryRes)) {
+        pantryAlertCount = pantryRes.filter((it) => it.is_monitored && (it.status === 'RUNNING_LOW' || it.status === 'OUT_OF_STOCK')).length;
+      }
     } finally {
       loadingSummary = false;
       loadingUsers = false;
@@ -222,6 +228,7 @@
     <!-- Header de Navegação Superior -->
     <Header
       {activeTab}
+      {pantryAlertCount}
       onselectTab={(t) => (activeTab = t)}
       onopenPurchaseModal={() => {
         editingPurchase = null;
@@ -322,6 +329,15 @@
           onrefresh={refreshPurchases}
           oneditpurchase={handleEditPurchase}
           ondeletepurchase={handlePurchaseDeleted}
+        />
+
+      {:else if activeTab === 'pantry'}
+        <!-- Despensa Inteligente & Previsão de Reabastecimento (Pantry Predictor) -->
+        <PantryView
+          onAddToList={(item) => {
+            activeTab = 'shopping-list';
+            globalNotification = `Produto "${item.product_name}" selecionado para reabastecimento na Lista de Compras!`;
+          }}
         />
 
       {:else if activeTab === 'shopping-list'}

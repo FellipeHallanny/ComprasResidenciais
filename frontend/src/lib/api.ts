@@ -3,6 +3,8 @@
   LoginResponse,
   AuthStatusResponse,
   Store,
+  CNPJDetails,
+  CEPDetails,
   Purchase,
   CanonicalProduct,
   PriceComparisonView,
@@ -11,6 +13,8 @@
   CatalogItemView,
   DeletePurchaseResponse,
   DeletePurchaseItemResponse,
+  PantryItemStatus,
+  PantryItemView,
 } from '../types';
 import { auth } from './auth.svelte';
 
@@ -206,6 +210,20 @@ export const api = {
     return handleResponse<{ message: string; id: string }>(res);
   },
 
+  // CNPJ Lookup via OpenCNPJ
+  lookupCNPJ: async (cnpj: string, signal?: AbortSignal): Promise<CNPJDetails> => {
+    const clean = cnpj.replace(/\D/g, '');
+    const res = await authFetch(`${API_BASE}/cnpj/${clean}`, { signal });
+    return handleResponse<CNPJDetails>(res);
+  },
+
+  // CEP Lookup via ViaCEP
+  lookupCEP: async (cep: string, signal?: AbortSignal): Promise<CEPDetails> => {
+    const clean = cep.replace(/\D/g, '');
+    const res = await authFetch(`${API_BASE}/cep/${clean}`, { signal });
+    return handleResponse<CEPDetails>(res);
+  },
+
   // Purchases
   getPurchases: async (limit = 20, offset = 0): Promise<Purchase[]> => {
     const res = await authFetch(`${API_BASE}/purchases?limit=${limit}&offset=${offset}`);
@@ -331,6 +349,38 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ to_email: toEmail, list_items: listItems }),
+    });
+    return handleResponse<{ message: string }>(res);
+  },
+
+  // Despensa Inteligente & Previsão de Reabastecimento (Pantry Predictor)
+  getPantryItems: async (): Promise<PantryItemView[]> => {
+    const res = await authFetch(`${API_BASE}/pantry`);
+    const data = await handleResponse<PantryItemView[]>(res);
+    return Array.isArray(data) ? data : [];
+  },
+
+  updatePantryStatus: async (id: string, status: PantryItemStatus): Promise<void> => {
+    const res = await authFetch(`${API_BASE}/pantry/${id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    });
+    await handleResponse<{ status: string; message: string }>(res);
+  },
+
+  togglePantryMonitored: async (id: string, isMonitored: boolean): Promise<void> => {
+    const res = await authFetch(`${API_BASE}/pantry/${id}/monitor`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_monitored: isMonitored }),
+    });
+    await handleResponse<{ status: string; message: string }>(res);
+  },
+
+  recalculatePantry: async (): Promise<{ message: string }> => {
+    const res = await authFetch(`${API_BASE}/pantry/recalculate`, {
+      method: 'POST',
     });
     return handleResponse<{ message: string }>(res);
   },

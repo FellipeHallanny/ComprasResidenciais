@@ -78,6 +78,29 @@ type PurchaseRepository interface {
 	GetCatalogWithPrices(ctx context.Context) ([]domain.CatalogItemView, error)
 }
 
+// ProductPurchasePoint representa um registro histórico de compra para cálculo de consumo
+type ProductPurchasePoint struct {
+	PurchasedAt time.Time
+	TotalUnits  float64
+	Quantity    float64
+	PackageSize float64
+	PackageUnit string
+}
+
+// PantryRepository define o contrato de persistência para a Despensa Inteligente
+type PantryRepository interface {
+	UpsertPantryItem(ctx context.Context, item *domain.PantryItem) error
+	GetByCanonicalProductID(ctx context.Context, canonicalProductID uuid.UUID) (*domain.PantryItem, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*domain.PantryItem, error)
+	ListAllViews(ctx context.Context) ([]domain.PantryItemView, error)
+	UpdateStatus(ctx context.Context, id uuid.UUID, status domain.PantryItemStatus) error
+	ToggleMonitored(ctx context.Context, id uuid.UUID, isMonitored bool) error
+	ListItemsPendingAlert(ctx context.Context, horizonDays int) ([]domain.PantryAlertItem, error)
+	MarkAlertSent(ctx context.Context, id uuid.UUID, alertedAt time.Time) error
+	GetProductPurchaseHistory(ctx context.Context, canonicalProductID uuid.UUID) ([]ProductPurchasePoint, error)
+	GetAllCanonicalProductIDs(ctx context.Context) ([]uuid.UUID, error)
+}
+
 // ParsedReceiptItem representa os dados de item brutos extraídos pela LLM ou SEFAZ
 type ParsedReceiptItem struct {
 	RawDescription string  `json:"raw_description"`
@@ -131,6 +154,8 @@ type PurchaseService interface {
 	ListPurchases(ctx context.Context, limit, offset int) ([]domain.Purchase, error)
 	DeletePurchase(ctx context.Context, id uuid.UUID) error
 	DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error)
+	SetPantryService(pantryService PantryService)
+	SetCNPJService(cnpjService CNPJService)
 }
 
 // AnalyticsService define os casos de uso analíticos e inteligência de preços
@@ -160,4 +185,24 @@ type AuthService interface {
 	SetupInitialAdmin(ctx context.Context, name, email, password string) (*domain.LoginResponse, error)
 	GetAuthStatus(ctx context.Context) (bool, error)
 	ValidateToken(ctx context.Context, tokenString string) (*domain.User, error)
+}
+
+// PantryService define os casos de uso para a Despensa Inteligente e o algoritmo de previsão
+type PantryService interface {
+	ListPantryItems(ctx context.Context) ([]domain.PantryItemView, error)
+	UpdateItemStatus(ctx context.Context, id uuid.UUID, status domain.PantryItemStatus) error
+	ToggleItemMonitored(ctx context.Context, id uuid.UUID, isMonitored bool) error
+	RecalculateProductConsumption(ctx context.Context, canonicalProductID uuid.UUID) error
+	RecalculateAllPantryItems(ctx context.Context) error
+	CheckAndDispatchPantryAlerts(ctx context.Context) ([]domain.PantryAlertItem, error)
+}
+
+// CNPJService define a porta para consulta e enriquecimento de dados cadastrais de estabelecimentos comerciais
+type CNPJService interface {
+	Lookup(ctx context.Context, cnpj string) (*domain.CNPJDetails, error)
+}
+
+// CEPService define a porta para consulta e resolução de endereços a partir de Código de Endereçamento Postal (CEP)
+type CEPService interface {
+	Lookup(ctx context.Context, cep string) (*domain.CEPDetails, error)
 }

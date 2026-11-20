@@ -3,6 +3,7 @@
     ShoppingCart,
     BarChart3,
     ReceiptText,
+    Boxes,
     Users,
     Store as StoreIcon,
     Plus,
@@ -15,13 +16,14 @@
   import { auth } from '../lib/auth.svelte';
 
   interface Props {
-    activeTab: 'dashboard' | 'purchases' | 'shopping-list' | 'household' | 'stores';
-    onselectTab: (tab: 'dashboard' | 'purchases' | 'shopping-list' | 'household' | 'stores') => void;
+    activeTab: 'dashboard' | 'purchases' | 'pantry' | 'shopping-list' | 'household' | 'stores';
+    pantryAlertCount?: number;
+    onselectTab: (tab: 'dashboard' | 'purchases' | 'pantry' | 'shopping-list' | 'household' | 'stores') => void;
     onopenPurchaseModal: () => void;
     onresetDatabase: () => void;
   }
 
-  let { activeTab, onselectTab, onopenPurchaseModal, onresetDatabase }: Props = $props();
+  let { activeTab, pantryAlertCount = 0, onselectTab, onopenPurchaseModal, onresetDatabase }: Props = $props();
 </script>
 
 <header class="border-b border-[#1b2234] bg-[#0c101a]/90 backdrop-blur-md sticky top-0 z-40 transition-colors">
@@ -59,6 +61,21 @@
           >
             <ReceiptText class="w-3.5 h-3.5" aria-hidden="true" />
             <span>Compras</span>
+          </button>
+
+          <button
+            role="tab"
+            aria-selected={activeTab === 'pantry'}
+            onclick={() => onselectTab('pantry')}
+            class="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 {activeTab === 'pantry' ? 'bg-[#182030] text-amber-400 shadow-sm border border-[#26334d]' : 'text-slate-400 hover:text-slate-200 hover:bg-[#121824]'}"
+          >
+            <Boxes class="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Despensa</span>
+            {#if pantryAlertCount && pantryAlertCount > 0}
+              <span class="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">
+                {pantryAlertCount}
+              </span>
+            {/if}
           </button>
 
           <button
@@ -151,7 +168,7 @@
     <!-- Mobile Navigation Bar (< md) -->
     <div class="md:hidden pb-3 pt-1">
       <nav aria-label="Navegação móvel">
-        <div role="tablist" class="grid grid-cols-5 gap-1 p-1 bg-[#090d16] border border-[#1b2234] rounded-lg">
+        <div role="tablist" class="grid grid-cols-6 gap-1 p-1 bg-[#090d16] border border-[#1b2234] rounded-lg">
           <button
             role="tab"
             aria-selected={activeTab === 'dashboard'}
@@ -170,6 +187,16 @@
           >
             <ReceiptText class="w-3.5 h-3.5 mb-1" aria-hidden="true" />
             <span>Compras</span>
+          </button>
+
+          <button
+            role="tab"
+            aria-selected={activeTab === 'pantry'}
+            onclick={() => onselectTab('pantry')}
+            class="flex flex-col items-center justify-center py-1.5 px-1 rounded-md text-[10px] font-medium transition-all cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 {activeTab === 'pantry' ? 'bg-[#182030] text-amber-400 border border-[#26334d]' : 'text-slate-400 hover:text-slate-200'}"
+          >
+            <Boxes class="w-3.5 h-3.5 mb-1" aria-hidden="true" />
+            <span>Despensa</span>
           </button>
 
           <button
