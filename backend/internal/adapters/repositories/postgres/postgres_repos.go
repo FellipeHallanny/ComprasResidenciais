@@ -135,6 +135,8 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_pantry_status ON pantry_items (status);`,
 		`CREATE INDEX IF NOT EXISTS idx_pantry_predicted_depletion ON pantry_items (predicted_depletion_at) WHERE is_monitored = true;`,
+		`ALTER TABLE purchase_items ADD COLUMN IF NOT EXISTS discount NUMERIC(12, 2) NOT NULL DEFAULT 0.00;`,
+		`ALTER TABLE purchases ADD COLUMN IF NOT EXISTS discount NUMERIC(12, 2) NOT NULL DEFAULT 0.00;`,
 	}
 
 	for _, m := range migrations {
@@ -611,7 +613,7 @@ func (r *purchaseRepo) CreatePurchase(ctx context.Context, p *domain.Purchase) e
 			}
 			rows[i] = []any{
 				itemUUID, p.ID, item.RawDescription, item.Quantity, item.PackageSize, item.PackageUnit,
-				item.TotalUnits, item.TotalPrice, item.UnitPrice, item.NormalizedPrice, item.CanonicalProductID, itemCreatedAt,
+				item.TotalUnits, item.TotalPrice, item.UnitPrice, item.NormalizedPrice, item.Discount, item.CanonicalProductID, itemCreatedAt,
 			}
 		}
 
@@ -620,7 +622,7 @@ func (r *purchaseRepo) CreatePurchase(ctx context.Context, p *domain.Purchase) e
 			pgx.Identifier{"purchase_items"},
 			[]string{
 				"id", "purchase_id", "raw_description", "quantity", "package_size", "package_unit",
-				"total_units", "total_price", "unit_price", "normalized_price", "canonical_product_id", "created_at",
+				"total_units", "total_price", "unit_price", "normalized_price", "discount", "canonical_product_id", "created_at",
 			},
 			pgx.CopyFromRows(rows),
 		)
@@ -641,10 +643,10 @@ func (r *purchaseRepo) UpdatePurchase(ctx context.Context, p *domain.Purchase) e
 
 	updateQuery := `
 		UPDATE purchases 
-		SET user_id = $2, store_id = $3, total_amount = $4, purchased_at = $5, status = $6, updated_at = $7
+		SET user_id = $2, store_id = $3, total_amount = $4, purchased_at = $5, status = $6, discount = $7, updated_at = $8
 		WHERE id = $1
 	`
-	_, err = tx.Exec(ctx, updateQuery, p.ID, p.UserID, p.StoreID, p.TotalAmount, p.PurchasedAt, p.Status, p.UpdatedAt)
+	_, err = tx.Exec(ctx, updateQuery, p.ID, p.UserID, p.StoreID, p.TotalAmount, p.PurchasedAt, p.Status, p.Discount, p.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to update purchase: %w", err)
 	}
@@ -670,7 +672,7 @@ func (r *purchaseRepo) UpdatePurchase(ctx context.Context, p *domain.Purchase) e
 			}
 			rows[i] = []any{
 				itemUUID, p.ID, item.RawDescription, item.Quantity, item.PackageSize, item.PackageUnit,
-				item.TotalUnits, item.TotalPrice, item.UnitPrice, item.NormalizedPrice, item.CanonicalProductID, itemCreatedAt,
+				item.TotalUnits, item.TotalPrice, item.UnitPrice, item.NormalizedPrice, item.Discount, item.CanonicalProductID, itemCreatedAt,
 			}
 		}
 
@@ -679,7 +681,7 @@ func (r *purchaseRepo) UpdatePurchase(ctx context.Context, p *domain.Purchase) e
 			pgx.Identifier{"purchase_items"},
 			[]string{
 				"id", "purchase_id", "raw_description", "quantity", "package_size", "package_unit",
-				"total_units", "total_price", "unit_price", "normalized_price", "canonical_product_id", "created_at",
+				"total_units", "total_price", "unit_price", "normalized_price", "discount", "canonical_product_id", "created_at",
 			},
 			pgx.CopyFromRows(rows),
 		)
@@ -693,12 +695,12 @@ func (r *purchaseRepo) UpdatePurchase(ctx context.Context, p *domain.Purchase) e
 
 func (r *purchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*domain.Purchase, error) {
 	query := `
-		SELECT id, COALESCE(user_id, '00000000-0000-0000-0000-000000000000'::uuid), store_id, total_amount, purchased_at, status, origin, COALESCE(fiscal_key, ''), created_at, updated_at
+		SELECT id, COALESCE(user_id, '00000000-0000-0000-0000-000000000000'::uuid), store_id, total_amount, purchased_at, status, origin, COALESCE(fiscal_key, ''), COALESCE(discount, 0), created_at, updated_at
 		FROM purchases WHERE id = $1
 	`
 	var p domain.Purchase
 	err := r.pool.QueryRow(ctx, query, id).Scan(
-		&p.ID, &p.UserID, &p.StoreID, &p.TotalAmount, &p.PurchasedAt, &p.Status, &p.Origin, &p.FiscalKey, &p.CreatedAt, &p.UpdatedAt,
+		&p.ID, &p.UserID, &p.StoreID, &p.TotalAmount, &p.PurchasedAt, &p.Status, &p.Origin, &p.FiscalKey, &p.Discount, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -706,7 +708,7 @@ func (r *purchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*doma
 
 	itemQuery := `
 		SELECT id, purchase_id, raw_description, quantity, package_size, package_unit,
-		       total_units, total_price, unit_price, normalized_price, canonical_product_id, created_at
+		       total_units, total_price, unit_price, normalized_price, COALESCE(discount, 0), canonical_product_id, created_at
 		FROM purchase_items WHERE purchase_id = $1 ORDER BY created_at ASC
 	`
 	rows, err := r.pool.Query(ctx, itemQuery, id)
@@ -720,7 +722,7 @@ func (r *purchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*doma
 		var item domain.PurchaseItem
 		if err := rows.Scan(
 			&item.ID, &item.PurchaseID, &item.RawDescription, &item.Quantity, &item.PackageSize, &item.PackageUnit,
-			&item.TotalUnits, &item.TotalPrice, &item.UnitPrice, &item.NormalizedPrice, &item.CanonicalProductID, &item.CreatedAt,
+			&item.TotalUnits, &item.TotalPrice, &item.UnitPrice, &item.NormalizedPrice, &item.Discount, &item.CanonicalProductID, &item.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -732,7 +734,7 @@ func (r *purchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*doma
 
 func (r *purchaseRepo) ListPurchases(ctx context.Context, limit int, offset int) ([]domain.Purchase, error) {
 	query := `
-		SELECT id, COALESCE(user_id, '00000000-0000-0000-0000-000000000000'::uuid), store_id, total_amount, purchased_at, status, origin, COALESCE(fiscal_key, ''), created_at, updated_at
+		SELECT id, COALESCE(user_id, '00000000-0000-0000-0000-000000000000'::uuid), store_id, total_amount, purchased_at, status, origin, COALESCE(fiscal_key, ''), COALESCE(discount, 0), created_at, updated_at
 		FROM purchases ORDER BY purchased_at DESC LIMIT $1 OFFSET $2
 	`
 	rows, err := r.pool.Query(ctx, query, limit, offset)
@@ -745,7 +747,7 @@ func (r *purchaseRepo) ListPurchases(ctx context.Context, limit int, offset int)
 	for rows.Next() {
 		var p domain.Purchase
 		if err := rows.Scan(
-			&p.ID, &p.UserID, &p.StoreID, &p.TotalAmount, &p.PurchasedAt, &p.Status, &p.Origin, &p.FiscalKey, &p.CreatedAt, &p.UpdatedAt,
+			&p.ID, &p.UserID, &p.StoreID, &p.TotalAmount, &p.PurchasedAt, &p.Status, &p.Origin, &p.FiscalKey, &p.Discount, &p.CreatedAt, &p.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

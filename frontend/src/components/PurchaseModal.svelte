@@ -88,8 +88,11 @@
       package_size: 1,
       package_unit: 'kg',
       total_price: 0,
+      discount: 0,
     }
   ]);
+
+  let discountTotal = $state(0);
 
   // Reage à alteração de initialPurchase (quando aberto para edição)
   $effect(() => {
@@ -104,6 +107,7 @@
       if (initialPurchase.items && initialPurchase.items.length > 0) {
         editableItems = initialPurchase.items.map(it => ({ ...it }));
       }
+      discountTotal = initialPurchase.discount || 0;
     }
   });
 
@@ -189,11 +193,16 @@
       baseMultiplier = 0.001;
     }
     const totalBaseUnits = (item.quantity || 1) * (item.package_size || 1) * baseMultiplier;
-    return totalBaseUnits > 0 ? (item.total_price || 0) / totalBaseUnits : (item.total_price || 0);
+    const effectivePrice = Math.max(0, (item.total_price || 0) - (item.discount || 0));
+    return totalBaseUnits > 0 ? effectivePrice / totalBaseUnits : effectivePrice;
   }
 
   const reviewTotal = $derived.by(() => {
-    return editableItems.reduce((acc, it) => acc + (Number(it.total_price) || 0), 0);
+    const itemsNet = editableItems.reduce((acc, it) => {
+      const effectivePrice = Math.max(0, (Number(it.total_price) || 0) - (Number(it.discount) || 0));
+      return acc + effectivePrice;
+    }, 0);
+    return Math.max(0, itemsNet - (Number(discountTotal) || 0));
   });
 
   // Handle file select
@@ -402,6 +411,7 @@
       package_size: 1,
       package_unit: 'kg',
       total_price: 0,
+      discount: 0,
     });
   }
 
@@ -459,6 +469,10 @@
         errorMessage = `Preço inválido para o item "${it.raw_description}".`;
         return;
       }
+      if ((it.discount ?? 0) < 0) {
+        errorMessage = `Desconto inválido para o item "${it.raw_description}".`;
+        return;
+      }
     }
 
     isSubmitting = true;
@@ -487,6 +501,7 @@
           store_id: finalStoreId || initialPurchase.store_id,
           purchased_at: new Date(purchaseDate).toISOString(),
           total_amount: reviewTotal,
+          discount: discountTotal,
           items: editableItems,
           fiscal_key: cleanKey || initialPurchase.fiscal_key,
         };
@@ -499,6 +514,7 @@
           store_id: finalStoreId || draftPurchase.store_id,
           purchased_at: new Date(purchaseDate).toISOString(),
           total_amount: reviewTotal,
+          discount: discountTotal,
           items: editableItems,
           fiscal_key: cleanKey || draftPurchase.fiscal_key,
         };
@@ -511,6 +527,7 @@
           store_id: finalStoreId,
           purchased_at: new Date(purchaseDate).toISOString(),
           total_amount: reviewTotal,
+          discount: discountTotal,
           items: editableItems,
           fiscal_key: cleanKey,
         };
@@ -1025,6 +1042,7 @@
                     <th class="px-3 py-2.5 w-24">Emb. (Tam)</th>
                     <th class="px-3 py-2.5 w-20">Unidade</th>
                     <th class="px-3 py-2.5 w-28 text-right">Preço Total (R$)</th>
+                    <th class="px-3 py-2.5 w-24 text-right">Desconto (R$)</th>
                     <th class="px-3 py-2.5 w-28 text-right">Preço Normalizado</th>
                     <th class="px-2 py-2.5 w-10 text-center"></th>
                   </tr>
@@ -1142,6 +1160,18 @@
                           class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-100 text-xs text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 tabular-nums"
                         />
                       </td>
+                      <td class="px-3 py-2 text-right">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          autocomplete="off"
+                          aria-label="Desconto do item {idx + 1}"
+                          bind:value={item.discount}
+                          placeholder="0,00"
+                          class="w-full px-2 py-1 bg-slate-950 border border-amber-700/40 rounded text-amber-300 text-xs text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 tabular-nums placeholder-slate-600"
+                        />
+                      </td>
                       <td class="px-3 py-2 text-right font-mono font-bold text-emerald-400 tabular-nums">
                         {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(norm)}
                         <span class="text-[10px] text-slate-400 font-normal">/{item.package_unit === 'g' ? 'kg' : (item.package_unit === 'ml' ? 'L' : item.package_unit)}</span>
@@ -1164,6 +1194,26 @@
             </div>
           </div>
 
+          <!-- Desconto Total da Nota -->
+          <div class="flex items-center justify-between px-1 pb-2">
+            <label for="discount-total-input" class="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
+              <span>🏷️</span>
+              Desconto Total da Nota (R$)
+            </label>
+            <div class="flex items-center gap-2">
+              <input
+                id="discount-total-input"
+                type="number"
+                step="0.01"
+                min="0"
+                autocomplete="off"
+                bind:value={discountTotal}
+                placeholder="0,00"
+                class="w-32 px-3 py-1.5 bg-slate-950 border border-amber-700/40 rounded-lg text-amber-300 text-sm text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 tabular-nums placeholder-slate-600"
+              />
+            </div>
+          </div>
+
           <!-- Total Footer & Save -->
           <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-3 border-t border-slate-800">
             <div>
@@ -1171,6 +1221,14 @@
               <div class="text-2xl font-black text-white font-mono tracking-tight tabular-nums">
                 {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(reviewTotal)}
               </div>
+              {#if (discountTotal || 0) > 0 || editableItems.some(it => (it.discount || 0) > 0)}
+                <div class="text-xs text-amber-400 flex items-center gap-1 mt-0.5">
+                  <span>-{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                    editableItems.reduce((acc, it) => acc + (Number(it.discount) || 0), 0) + (Number(discountTotal) || 0)
+                  )}</span>
+                  <span class="text-slate-500">em descontos aplicados</span>
+                </div>
+              {/if}
             </div>
 
             <div class="flex items-center gap-3">

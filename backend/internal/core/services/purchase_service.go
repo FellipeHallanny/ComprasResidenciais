@@ -238,13 +238,20 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 		if err := purchase.Items[i].NormalizeUnits(); err != nil {
 			return nil, err
 		}
-		total += purchase.Items[i].TotalPrice
+		effectiveItemPrice := purchase.Items[i].TotalPrice - purchase.Items[i].Discount
+		if effectiveItemPrice < 0 {
+			effectiveItemPrice = 0
+		}
+		total += effectiveItemPrice
 	}
 
 	// Resolução concorrente e deduplicada de itens sem produto canônico
 	s.resolveItemsCanonicalProducts(ctx, purchase.Items)
 
-	purchase.TotalAmount = total
+	purchase.TotalAmount = total - purchase.Discount
+	if purchase.TotalAmount < 0 {
+		purchase.TotalAmount = 0
+	}
 	purchase.Status = domain.PurchaseStatusConfirmed
 	purchase.UpdatedAt = time.Now()
 
@@ -324,14 +331,21 @@ func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.P
 		if err := item.NormalizeUnits(); err != nil {
 			return nil, fmt.Errorf("erro ao normalizar item '%s': %w", item.RawDescription, err)
 		}
-		total += item.TotalPrice
+		effectiveItemPrice := item.TotalPrice - item.Discount
+		if effectiveItemPrice < 0 {
+			effectiveItemPrice = 0
+		}
+		total += effectiveItemPrice
 	}
 
 	// Resolução concorrente e deduplicada para itens novos ou modificados
 	s.resolveItemsCanonicalProducts(ctx, purchase.Items)
 
 	// Recalcula o valor total da nota a partir dos itens corrigidos
-	purchase.TotalAmount = total
+	purchase.TotalAmount = total - purchase.Discount
+	if purchase.TotalAmount < 0 {
+		purchase.TotalAmount = 0
+	}
 	purchase.UpdatedAt = time.Now()
 
 	if err := s.purchaseRepo.UpdatePurchase(ctx, purchase); err != nil {
@@ -373,13 +387,20 @@ func (s *purchaseService) CreateManualPurchase(ctx context.Context, purchase *do
 		if err := purchase.Items[i].NormalizeUnits(); err != nil {
 			return nil, err
 		}
-		total += purchase.Items[i].TotalPrice
+		effectiveItemPrice := purchase.Items[i].TotalPrice - purchase.Items[i].Discount
+		if effectiveItemPrice < 0 {
+			effectiveItemPrice = 0
+		}
+		total += effectiveItemPrice
 	}
 
 	// Resolução concorrente e deduplicada de itens sem produto canônico
 	s.resolveItemsCanonicalProducts(ctx, purchase.Items)
 
-	purchase.TotalAmount = total
+	purchase.TotalAmount = total - purchase.Discount
+	if purchase.TotalAmount < 0 {
+		purchase.TotalAmount = 0
+	}
 	if err := s.purchaseRepo.CreatePurchase(ctx, purchase); err != nil {
 		return nil, fmt.Errorf("failed to save manual purchase: %w", err)
 	}

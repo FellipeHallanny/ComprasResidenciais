@@ -81,6 +81,7 @@ export interface PurchaseItem {
   total_price: number;
   unit_price?: number;
   normalized_price?: number;
+  discount?: number; // desconto no item (R$)
   canonical_product_id?: string;
   created_at?: string;
 }
@@ -94,6 +95,7 @@ export interface Purchase {
   status: PurchaseStatus;
   origin: PurchaseOrigin;
   fiscal_key?: string;
+  discount?: number; // desconto total da nota (R$)
   created_at: string;
   updated_at: string;
   items?: PurchaseItem[];

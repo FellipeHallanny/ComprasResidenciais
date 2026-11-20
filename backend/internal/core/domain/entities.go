@@ -94,6 +94,7 @@ type Purchase struct {
 	UserID      uuid.UUID      `json:"user_id"`
 	StoreID     uuid.UUID      `json:"store_id"`
 	TotalAmount float64        `json:"total_amount"`
+	Discount    float64        `json:"discount"` // desconto no total da nota (R$)
 	Status      PurchaseStatus `json:"status"`
 	Origin      PurchaseOrigin `json:"origin"`
 	FiscalKey   string         `json:"fiscal_key,omitempty"`
@@ -126,6 +127,7 @@ type PurchaseItem struct {
 	TotalPrice         float64    `json:"total_price"`      // ex: 23.90
 	UnitPrice          float64    `json:"unit_price"`       // TotalPrice / Quantity (ex: 23.90/un)
 	NormalizedPrice    float64    `json:"normalized_price"` // TotalPrice / TotalUnits (ex: 4.78/kg)
+	Discount           float64    `json:"discount"`         // desconto aplicado ao item (R$)
 }
 
 func (item *PurchaseItem) NormalizeUnits() error {
@@ -165,16 +167,21 @@ func (item *PurchaseItem) NormalizeUnits() error {
 
 	item.TotalUnits = item.Quantity * item.PackageSize * baseMultiplier
 
+	effectivePrice := item.TotalPrice - item.Discount
+	if effectivePrice < 0 {
+		effectivePrice = 0
+	}
+
 	if item.Quantity > 0 {
-		item.UnitPrice = item.TotalPrice / item.Quantity
+		item.UnitPrice = effectivePrice / item.Quantity
 	} else {
-		item.UnitPrice = item.TotalPrice
+		item.UnitPrice = effectivePrice
 	}
 
 	if item.TotalUnits > 0 {
-		item.NormalizedPrice = item.TotalPrice / item.TotalUnits
+		item.NormalizedPrice = effectivePrice / item.TotalUnits
 	} else {
-		item.NormalizedPrice = item.TotalPrice
+		item.NormalizedPrice = effectivePrice
 	}
 
 	return nil
