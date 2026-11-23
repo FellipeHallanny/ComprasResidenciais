@@ -34,10 +34,10 @@
       <div>
         <div class="flex items-center gap-2">
           <Clock class="w-4 h-4 text-emerald-400" aria-hidden="true" />
-          <h3 class="text-base font-bold text-white text-pretty">Variação Histórica ao Longo do Mês</h3>
+          <h3 class="text-base font-bold text-white text-pretty">Radar do Mês • Oscilação de Preços</h3>
         </div>
         <p class="text-xs text-slate-400 mt-1">
-          Acompanhe os períodos do mês com melhores médias de preço para <strong class="text-slate-200">{oscillation.product_name}</strong> por {oscillation.base_unit}.
+          Descubra a melhor época do mês para abastecer <strong class="text-slate-200">{oscillation.product_name}</strong> pelo menor custo por {oscillation.base_unit}.
         </p>
       </div>
 

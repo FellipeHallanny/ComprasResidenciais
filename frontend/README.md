@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="public/favicon.svg" width="64" height="64" alt="Compras Residenciais Frontend" />
+  <img src="public/favicon.svg" width="64" height="64" alt="Pechincha Frontend" />
 
-  # Compras Residenciais — Frontend
+  # Pechincha — Frontend
 
   **Reactive single-page web dashboard built with Svelte 5 runes, Tailwind CSS v4, and TypeScript.**
 

@@ -1,9 +1,9 @@
 ﻿<div align="center">
-  <img src="frontend/public/favicon.svg" width="80" height="80" alt="Compras Residenciais Logo" />
+  <img src="frontend/public/favicon.svg" width="80" height="80" alt="Pechincha Logo" />
 
-  # Compras Residenciais
+  # Pechincha
 
-  **Intelligent residential grocery tracking, unit price normalization, and market analytics platform.**
+  **Intelligent grocery tracking, unit price normalization, and household shopping intelligence.**
 
   [![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go)](https://golang.org)
   [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte)](https://svelte.dev)
@@ -33,7 +33,7 @@
 
 In multi-person households, groceries and supplies are routinely purchased across different supermarkets, wholesalers, bakeries, and pharmacies. Standard personal budgeting apps only record lump sums, ignoring item-level details and package variances.
 
-**Compras Residenciais** solves this problem by automating receipt capture and standardizing item pricing into normalized metrics (e.g., R$/kg, R$/L, or R$/unit). This unlocks actionable market intelligence for households:
+**Pechincha** solves this problem by automating receipt capture and standardizing item pricing into normalized metrics (e.g., R$/kg, R$/L, or R$/unit). This unlocks actionable market intelligence for households:
 
 - **True Unit Cost Comparison**: Determine which store offers a product at the lowest normalized price, regardless of whether it was packaged in a 1 kg bag, a 5 kg sack, or a multi-pack.
 - **Price Oscillation Detection**: Track price shifts across calendar periods (days 1–7, 8–14, 15–21, 22–31) to identify optimal purchasing windows.

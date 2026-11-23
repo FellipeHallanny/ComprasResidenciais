@@ -37,7 +37,7 @@
     {:else}
       <div class="text-2xl font-bold text-white tracking-tight tabular-nums">{formattedMonthTotal}</div>
       <p class="text-xs text-slate-500 mt-1.5 flex items-center gap-1">
-        <span>Despesas residenciais consolidadas</span>
+        <span>Compras da casa no período</span>
       </p>
     {/if}
   </div>
@@ -93,7 +93,7 @@
   <!-- Card 4: Gastos por Morador -->
   <div class="bg-[#0e131f] border border-[#1b2234] rounded-xl p-5 hover:border-[#27324b] transition-all">
     <div class="flex items-center justify-between text-slate-400 mb-3">
-      <span class="text-xs font-medium text-slate-400">Divisão de despesas</span>
+      <span class="text-xs font-medium text-slate-400">Racha da casa</span>
       <div class="w-8 h-8 rounded-lg bg-slate-800/60 border border-slate-700/50 text-slate-300 flex items-center justify-center">
         <Users class="w-4 h-4" aria-hidden="true" />
       </div>

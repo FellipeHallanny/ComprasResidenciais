@@ -191,9 +191,9 @@
         <Users class="w-4 h-4" aria-hidden="true" />
       </div>
       <div>
-        <h2 class="text-base sm:text-lg font-semibold text-white">Moradores da Residência</h2>
+        <h2 class="text-base sm:text-lg font-semibold text-white">Racha da Casa & Moradores</h2>
         <p class="text-xs text-slate-400 mt-0.5">
-          Gerencie os membros da casa responsáveis por registrar compras por cupom ou pelo Telegram
+          Sem climão no fim do mês: gerencie quem divide o teto e registra compras por cupom ou pelo Telegram
         </p>
       </div>
     </div>

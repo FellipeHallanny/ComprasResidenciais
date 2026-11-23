@@ -317,7 +317,7 @@ func (a *GeminiAdapter) ParseAudioIntent(ctx context.Context, audioBytes []byte,
 
 	currentRefTime := time.Now()
 	prompt := fmt.Sprintf(`
-Você é um assistente inteligente de gestão e compras residenciais no Brasil.
+Você é o assistente inteligente do Pechincha, focado em gestão, economia e compras domésticas no Brasil.
 Data e hora atual de referência: %s (ano de %d).
 Ouça o áudio com atenção e extraia as intenções e itens no formato JSON com a seguinte estrutura:
 

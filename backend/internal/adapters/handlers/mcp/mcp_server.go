@@ -29,7 +29,7 @@ func NewMCPServer(
 	storeRepo ports.StoreRepository,
 ) *MCPServer {
 	s := server.NewMCPServer(
-		"ComprasResidenciais-MCP",
+		"Pechincha-MCP",
 		"1.0.0",
 		server.WithToolCapabilities(true),
 		server.WithResourceCapabilities(true, true),

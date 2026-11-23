@@ -85,13 +85,13 @@
         {/if}
       </div>
       <h1 class="text-xl sm:text-2xl font-bold text-white tracking-tight text-pretty">
-        Compras Residenciais
+        Pechincha
       </h1>
       <p class="text-xs text-slate-400 mt-1">
         {#if isSetupMode}
           Configuração inicial do administrador
         {:else}
-          Controle de gastos e inteligência de compras
+          Compras inteligentes e economia doméstica
         {/if}
       </p>
     </div>

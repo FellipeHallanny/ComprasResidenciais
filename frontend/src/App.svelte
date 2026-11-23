@@ -205,7 +205,7 @@
   <!-- Splash / Loading Inicial -->
   <div class="min-h-screen bg-[#0a0d14] flex flex-col items-center justify-center text-slate-400">
     <div class="w-7 h-7 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mb-3"></div>
-    <span class="text-xs font-medium text-slate-400">Carregando Compras Residenciais…</span>
+    <span class="text-xs font-medium text-slate-400">Carregando Pechincha…</span>
   </div>
 {:else if !auth.isAuthenticated}
   <!-- Tela de Login / Setup Inicial do Administrador -->
@@ -264,7 +264,7 @@
           <div class="mb-8 p-5 sm:p-6 rounded-xl bg-[#0e131f] border border-[#1b2234]">
             <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
-                <h3 class="text-base sm:text-lg font-semibold text-white">Bem-vindo ao Compras Residenciais</h3>
+                <h3 class="text-base sm:text-lg font-semibold text-white">Bem-vindo ao Pechincha</h3>
                 <p class="text-xs text-slate-400 max-w-xl mt-1">
                   Para iniciar o acompanhamento inteligente de gastos e variação de preços, adicione os primeiros moradores e supermercados da sua rotina.
                 </p>
@@ -382,7 +382,7 @@
     <!-- Footer -->
     <footer class="border-t border-[#1b2234] bg-[#0c101a] py-5 text-center text-xs text-slate-500">
       <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <span>Compras Residenciais &bull; Gestão e Inteligência de Gastos Domésticos</span>
+        <span>Pechincha &bull; Inteligência e Economia em Compras da Casa</span>
         <div class="flex items-center gap-3">
           <span class="flex items-center gap-1.5 text-slate-400">
             <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block" aria-hidden="true"></span>

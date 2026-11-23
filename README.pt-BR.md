@@ -1,9 +1,9 @@
 ﻿<div align="center">
-  <img src="frontend/public/favicon.svg" width="80" height="80" alt="Logotipo Compras Residenciais" />
+  <img src="frontend/public/favicon.svg" width="80" height="80" alt="Logotipo Pechincha" />
 
-  # Compras Residenciais
+  # Pechincha
 
-  **Plataforma inteligente de controle de compras domésticas, normalização de preços e inteligência de mercado.**
+  **Plataforma inteligente de compras domésticas, normalização de preços e economia real para o seu lar.**
 
   [![Versão Go](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go)](https://golang.org)
   [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte)](https://svelte.dev)
@@ -33,7 +33,7 @@
 
 Nas compras cotidianas de uma residência com múltiplos moradores, suprimentos e mantimentos são adquiridos em diferentes estabelecimentos: supermercados, atacarejos, feiras livres, padarias e farmácias. Aplicativos comuns de controle financeiro limitam-se a registrar montantes consolidados, sem detalhamento no nível de item e sem consideração pelas variações de embalagem.
 
-O **Compras Residenciais** resolve esse gargalo automatizando a captura de cupons e faturas, normalizando os preços em grandezas-base padronizadas (R$/kg, R$/L ou R$/unidade). Isso entrega inteligência real de mercado para a casa:
+O **Pechincha** resolve esse gargalo automatizando a captura de cupons e faturas, normalizando os preços em grandezas-base padronizadas (R$/kg, R$/L ou R$/unidade). Isso entrega inteligência real de mercado para a casa:
 
 - **Comparação Real por Custo Unitário**: Identifique qual mercado oferece determinado produto com o menor custo normalizado, sem ser induzido ao engano pela diferença entre pacotes de 1 kg, sacos de 5 kg ou fardos promocionais.
 - **Detecção de Oscilação Temporal**: Monitore a oscilação de valores ao longo do mês (dias 1–7, 8–14, 15–21, 22–31) para planejar o melhor momento de compra.

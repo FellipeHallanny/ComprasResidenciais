@@ -162,7 +162,7 @@ func (b *BotHandler) handleUpdate(ctx context.Context, update tgbotapi.Update) {
 	// 2.2 Verificação de Autenticação / Vinculação para operações de dados
 	user, err := b.userService.FindByTelegramChatID(ctx, chatID)
 	if err != nil || user == nil {
-		msg := "⚠️ Sua conta do Telegram ainda não está vinculada ao sistema Compras Residenciais.\n\n" +
+		msg := "⚠️ Sua conta do Telegram ainda não está vinculada ao **Pechincha**.\n\n" +
 			"Para vincular:\n" +
 			"1. Acesse o sistema web na aba **Moradores**\n" +
 			"2. Clique em **Conectar Telegram** no seu usuário\n" +
@@ -210,7 +210,7 @@ func (b *BotHandler) handleUpdate(ctx context.Context, update tgbotapi.Update) {
 }
 
 func (b *BotHandler) handleStart(chatID int64, username string) {
-	msg := fmt.Sprintf("Olá, @%s! 👋\n\nSou o assistente inteligente de **Compras Residenciais**.\n\n"+
+	msg := fmt.Sprintf("Olá, @%s! 👋\n\nSou o assistente do **Pechincha** — inteligência de compras e economia da casa.\n\n"+
 		"Posso te ajudar a registrar gastos rapidamente:\n"+
 		"📸 Envie uma **foto** da nota fiscal ou cupom\n"+
 		"📄 Envie um arquivo **PDF** de cupom fiscal\n"+

@@ -106,7 +106,7 @@
 
   // Gera texto estruturado da lista para WhatsApp ou E-mail, incluindo endereço e link do GPS
   function generateFormattedText(): string {
-    let text = `🛒 LISTA DE COMPRAS RESIDENCIAIS\n`;
+    let text = `🛒 LISTA DE COMPRAS • PECHINCHA\n`;
     text += `📅 ${new Date().toLocaleDateString('pt-BR')} • Otimizada por menor preço\n\n`;
 
     const storeKeys = Object.keys(groupedByStore);
@@ -142,7 +142,7 @@
     if (overallTotal > 0) {
       text += `💵 TOTAL GERAL ESTIMADO: R$ ${overallTotal.toFixed(2).replace('.', ',')}\n`;
     }
-    text += `\nGerado pelo sistema Compras Residenciais`;
+    text += `\nGerado pelo Pechincha — Inteligência e Economia Doméstica`;
     return text;
   }
 

@@ -48,7 +48,7 @@
         <div class="flex items-center gap-2 flex-wrap">
           <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             <CheckCircle2 class="w-3.5 h-3.5" aria-hidden="true" />
-            Melhor oportunidade registrada
+            Campeão da Economia 🏆
           </span>
           {#if comparison.max_savings_percentage > 0}
             <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20 tabular-nums">
@@ -61,7 +61,7 @@
           {comparison.product_name}
         </h3>
         <p class="text-xs text-slate-400 mt-1">
-          Base de comparação por <span class="text-slate-200 font-medium">1 {comparison.base_unit}</span>, independente de marca ou embalagem.
+          Preço real comparado por <span class="text-slate-200 font-medium">1 {comparison.base_unit}</span>, sem ser enganado por tamanho de embalagem.
         </p>
       </div>
 
@@ -72,7 +72,7 @@
             <Calendar class="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <span class="text-[11px] font-medium text-slate-400 block">Melhor época de compra</span>
+            <span class="text-[11px] font-medium text-slate-400 block">Radar do Mês (Melhor Janela)</span>
             <span class="text-xs font-semibold text-emerald-400">{comparison.best_month_period}</span>
           </div>
         </div>
@@ -84,7 +84,7 @@
       <!-- Menor Preço (Winner) -->
       <div class="bg-[#121927] border border-emerald-500/30 rounded-lg p-4 transition-all">
         <div class="text-xs font-medium text-emerald-400 mb-1">
-          Menor preço normalizado
+          Menor Preço Real
         </div>
         <div class="text-2xl sm:text-3xl font-bold text-white tracking-tight tabular-nums">
           {formattedLowest}

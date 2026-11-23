@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="../frontend/public/favicon.svg" width="64" height="64" alt="Compras Residenciais Backend" />
+  <img src="../frontend/public/favicon.svg" width="64" height="64" alt="Pechincha Backend" />
 
-  # Compras Residenciais — Backend
+  # Pechincha — Backend
 
   **High-performance Go 1.27 REST & MCP backend powered by Hexagonal Architecture, pgvector, and Gemini AI.**
 

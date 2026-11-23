@@ -30,13 +30,13 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-// @title           Compras Residenciais API
+// @title           Pechincha API
 // @version         1.0
-// @description     API RESTful para controle de compras residenciais inteligentes com IA Gemini Multimodal, busca semântica pgvector e integração com NFC-e SEFAZ.
+// @description     API RESTful do Pechincha — Inteligência e economia em compras residenciais com IA Gemini Multimodal, busca semântica pgvector e integração com NFC-e SEFAZ.
 // @termsOfService  http://swagger.io/terms/
 
-// @contact.name   Suporte Compras Residenciais
-// @contact.email  contato@comprasresidenciais.local
+// @contact.name   Suporte Pechincha
+// @contact.email  contato@pechincha.app
 
 // @license.name  MIT
 // @license.url   https://opensource.org/licenses/MIT
