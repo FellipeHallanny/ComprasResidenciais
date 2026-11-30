@@ -1,0 +1,28 @@
+# robots.txt — Pechincha (Compras Inteligentes e Economia Doméstica)
+# https://pechincha.app
+
+User-agent: *
+Allow: /
+Allow: /favicon.svg
+
+# Bloqueio de rotas internas da API e documentação técnica operacional
+Disallow: /api/
+Disallow: /debug/
+Disallow: /404
+
+# Prevenção de rastreamento de parâmetros de autenticação ou tokens
+Disallow: /*?*token=*
+Disallow: /*?*key=*
+
+# Crawlers de IA generativa (OpenAI, Anthropic, CommonCrawl, etc.)
+User-agent: GPTBot
+Disallow: /api/
+Disallow: /debug/
+
+User-agent: ClaudeBot
+Disallow: /api/
+Disallow: /debug/
+
+User-agent: CCBot
+Disallow: /api/
+Disallow: /debug/

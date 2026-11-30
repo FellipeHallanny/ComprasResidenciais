@@ -142,6 +142,12 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 	authLimiter := NewIPRateLimiter(rate.Every(12*time.Second), 5)  // ~5 requisições/minuto com burst 5
 	uploadLimiter := NewIPRateLimiter(rate.Every(6*time.Second), 5) // ~10 uploads/minuto com burst 5
 
+	// Endpoint robots.txt padrão para crawlers e mecanismos de busca
+	r.GET("/robots.txt", func(c *gin.Context) {
+		c.Header("Content-Type", "text/plain; charset=utf-8")
+		c.String(http.StatusOK, "# robots.txt — Pechincha\nUser-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /debug/\nDisallow: /404\n")
+	})
+
 	api := r.Group("/api/v1")
 	{
 		// Health check (público)
