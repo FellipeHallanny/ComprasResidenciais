@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Pechincha",
+    "slug": "pechincha",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "pechincha",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#090d16"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.pechincha.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "O Pechincha precisa de acesso à câmera para escanear QR Codes de cupons fiscais (NFC-e) e fotos de notas fiscais.",
+        "NSMicrophoneUsageDescription": "O Pechincha precisa de acesso ao microfone para permitir o registro de compras por comando de voz com IA."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#090d16"
+      },
+      "package": "com.pechincha.app",
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permita o acesso à câmera para ler QR Codes de notas fiscais."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

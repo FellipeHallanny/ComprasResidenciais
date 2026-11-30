@@ -1,8 +1,51 @@
-﻿/backend/.env
+﻿# ==========================================
+# Variáveis de Ambiente & Segredos
+# ==========================================
+.env
+.env.*
+!.env.example
+/backend/.env
 
+# ==========================================
+# Dependências Globais (Monorepo)
+# ==========================================
+node_modules/
+*/node_modules/
+
+# ==========================================
+# Compilação & Binários
+# ==========================================
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+/backend/bin/
+/backend/tmp/
+
+# ==========================================
+# Scripts & Arquivos Temporários
+# ==========================================
+/tmp/
+tmp_*
+*.tmp
+*.log
+
+# ==========================================
+# IDEs & Editores de Código
+# ==========================================
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ==========================================
+# Agentes & Ferramentas Internas
+# ==========================================
 /.agents
 /.superpowers
-/tmp
-*.exe
-
-
