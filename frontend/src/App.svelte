@@ -12,7 +12,7 @@
   import { api } from './lib/api';
   import { auth } from './lib/auth.svelte';
 
-  import Header from './components/Header.svelte';
+  import Header, { type TabId } from './components/Header.svelte';
   import LoginView from './components/LoginView.svelte';
   import GlobalSummary from './components/GlobalSummary.svelte';
   import ProductSearch from './components/ProductSearch.svelte';
@@ -25,10 +25,12 @@
   import StoresView from './components/StoresView.svelte';
   import ShoppingListView from './components/ShoppingListView.svelte';
   import PantryView from './components/PantryView.svelte';
+  import NotFoundView from './components/NotFoundView.svelte';
   import { Users, Store as StoreIcon, CheckCircle2 } from '@lucide/svelte';
 
-  // Active view tab
-  let activeTab = $state<'dashboard' | 'purchases' | 'pantry' | 'shopping-list' | 'household' | 'stores'>('dashboard');
+  // Active view tab & routing
+  let activeTab = $state<TabId | '404'>('dashboard');
+  let currentPath = $state<string>('');
   let pantryAlertCount = $state(0);
 
   // Modal open & editing state
@@ -175,23 +177,68 @@
     }
   }
 
-  onMount(async () => {
-    // 1. Inicializa o estado de autenticação
-    await auth.init();
+  const validTabs: TabId[] = ['dashboard', 'purchases', 'pantry', 'shopping-list', 'household', 'stores'];
 
-    // 2. Se autenticado, carrega os dados globais
-    if (auth.isAuthenticated) {
-      await loadInitialData();
-      // Se não houver produto selecionado, busca o primeiro produto disponível
-      try {
-        const prods = await api.searchProducts('');
-        if (prods.length > 0) {
-          handleProductSelect(prods[0]);
-        }
-      } catch {
-        // ignore
-      }
+  function syncRouteFromLocation() {
+    if (typeof window === 'undefined') return;
+    const path = window.location.pathname.replace(/^\/+|\/+$/g, '');
+    const hash = window.location.hash.replace(/^#\/?/, '').replace(/^\/+|\/+$/g, '');
+    const target = hash || path;
+
+    currentPath = window.location.pathname + window.location.search + window.location.hash;
+
+    if (!target || target === 'dashboard') {
+      activeTab = 'dashboard';
+    } else if (validTabs.includes(target as TabId)) {
+      activeTab = target as TabId;
+    } else {
+      activeTab = '404';
     }
+  }
+
+  function navigateTo(tab: TabId | '404', updateHistory = true) {
+    activeTab = tab;
+    if (typeof window !== 'undefined' && updateHistory) {
+      const newPath = tab === 'dashboard' ? '/' : tab === '404' ? '/404' : `/${tab}`;
+      if (window.location.pathname !== newPath) {
+        window.history.pushState({ tab }, '', newPath);
+      }
+      currentPath = window.location.pathname + window.location.search + window.location.hash;
+    }
+  }
+
+  function handlePopState() {
+    syncRouteFromLocation();
+  }
+
+  onMount(() => {
+    syncRouteFromLocation();
+    window.addEventListener('popstate', handlePopState);
+    window.addEventListener('hashchange', handlePopState);
+
+    (async () => {
+      // 1. Inicializa o estado de autenticação
+      await auth.init();
+
+      // 2. Se autenticado, carrega os dados globais
+      if (auth.isAuthenticated) {
+        await loadInitialData();
+        // Se não houver produto selecionado, busca o primeiro produto disponível
+        try {
+          const prods = await api.searchProducts('');
+          if (prods.length > 0) {
+            handleProductSelect(prods[0]);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    })();
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      window.removeEventListener('hashchange', handlePopState);
+    };
   });
 
   // Reage a mudanças de autenticação
@@ -200,7 +247,63 @@
       loadInitialData();
     }
   });
+
+  // Metadados de SEO para cada página/aba da aplicação
+  interface PageSEO {
+    title: string;
+    description: string;
+  }
+
+  const seoMetadata: Record<TabId | '404' | 'login', PageSEO> = {
+    dashboard: {
+      title: 'Comparador de Preços & Economia | Pechincha',
+      description: 'Acompanhe preços normalizados por kg e litro, oscilação mensal e encontre o supermercado mais barato.'
+    },
+    purchases: {
+      title: 'Histórico de Compras & Notas Fiscais | Pechincha',
+      description: 'Registro e conferência de cupons fiscais SEFAZ, extração multimodal com IA e gastos por período.'
+    },
+    pantry: {
+      title: 'Despensa Doméstica & Previsão de Estoque | Pechincha',
+      description: 'Controle de despensa em tempo real, produtos em falta e alertas preditivos de reabastecimento.'
+    },
+    'shopping-list': {
+      title: 'Lista de Compras Inteligente | Pechincha',
+      description: 'Gere listas de compras eficientes, agrupadas por loja e envie por e-mail para os moradores.'
+    },
+    household: {
+      title: 'Racha da Casa & Rateio de Despesas | Pechincha',
+      description: 'Divisão justa de contas e compras residenciais com liquidação e QR Code Pix entre moradores.'
+    },
+    stores: {
+      title: 'Mercados & Estabelecimentos | Pechincha',
+      description: 'Supermercados, padarias e farmácias cadastradas com geolocalização e consulta de CNPJ/CEP.'
+    },
+    '404': {
+      title: '404 — Página Não Encontrada | Pechincha',
+      description: 'A página ou corredor que você tentou acessar não foi encontrada no Pechincha.'
+    },
+    login: {
+      title: 'Entrar na Residência | Pechincha',
+      description: 'Acesse o sistema Pechincha para gerenciar as compras e a economia da sua casa.'
+    }
+  };
+
+  let currentSEO = $derived<PageSEO>(
+    !auth.isAuthenticated && !auth.isLoading
+      ? seoMetadata.login
+      : seoMetadata[activeTab] || seoMetadata.dashboard
+  );
 </script>
+
+<svelte:head>
+  <title>{currentSEO.title}</title>
+  <meta name="description" content={currentSEO.description} />
+  <meta property="og:title" content={currentSEO.title} />
+  <meta property="og:description" content={currentSEO.description} />
+  <meta name="twitter:title" content={currentSEO.title} />
+  <meta name="twitter:description" content={currentSEO.description} />
+</svelte:head>
 
 {#if auth.isLoading}
   <!-- Splash / Loading Inicial -->
@@ -230,7 +333,7 @@
     <Header
       {activeTab}
       {pantryAlertCount}
-      onselectTab={(t) => (activeTab = t)}
+      onselectTab={(t) => navigateTo(t)}
       onopenPurchaseModal={() => {
         editingPurchase = null;
         isPurchaseModalOpen = true;
@@ -259,7 +362,7 @@
 
     <!-- Main Content Container -->
     <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-      {#if activeTab === 'dashboard'}\
+      {#if activeTab === 'dashboard'}
         <!-- Zero Data Welcome Banner -->
         {#if !loadingUsers && !loadingStores && users.length === 0 && stores.length === 0}
           <div class="mb-8 p-5 sm:p-6 rounded-xl bg-[#0e131f] border border-[#1b2234]">
@@ -272,14 +375,14 @@
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button
-                  onclick={() => (activeTab = 'household')}
+                  onclick={() => navigateTo('household')}
                   class="px-3.5 py-1.5 rounded-lg bg-[#141b29] hover:bg-[#1b2438] border border-[#212c42] text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none"
                 >
                   <Users class="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Cadastrar Morador</span>
                 </button>
                 <button
-                  onclick={() => (activeTab = 'stores')}
+                  onclick={() => navigateTo('stores')}
                   class="px-3.5 py-1.5 rounded-lg bg-[#141b29] hover:bg-[#1b2438] border border-[#212c42] text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer focus:outline-none"
                 >
                   <StoreIcon class="w-3.5 h-3.5" aria-hidden="true" />
@@ -336,7 +439,7 @@
         <!-- Despensa Inteligente & Previsão de Reabastecimento (Pantry Predictor) -->
         <PantryView
           onAddToList={(item) => {
-            activeTab = 'shopping-list';
+            navigateTo('shopping-list');
             globalNotification = `Produto "${item.product_name}" selecionado para reabastecimento na Lista de Compras!`;
           }}
         />
@@ -361,6 +464,24 @@
           {stores}
           loading={loadingStores}
           onrefresh={refreshStores}
+        />
+
+      {:else if activeTab === '404'}
+        <!-- Página de Erro 404 Personalizada -->
+        <NotFoundView
+          {currentPath}
+          onnavigate={(t) => navigateTo(t)}
+          onsearchProduct={async (q) => {
+            navigateTo('dashboard');
+            try {
+              const prods = await api.searchProducts(q);
+              if (prods.length > 0) {
+                handleProductSelect(prods[0]);
+              }
+            } catch {
+              // ignore
+            }
+          }}
         />
       {/if}
     </main>

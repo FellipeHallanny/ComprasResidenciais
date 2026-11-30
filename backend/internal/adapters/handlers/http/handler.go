@@ -216,6 +216,156 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			//protected.POST("/admin/reset-database", RequireAdminMiddleware(), h.resetDatabase)
 		}
 	}
+
+	// Handler personalizado para rotas não mapeadas (HTTP 404)
+	r.NoRoute(func(c *gin.Context) {
+		path := c.Request.URL.Path
+		accept := c.GetHeader("Accept")
+
+		// Se a requisição for para a API, swagger ou solicitar explicitamente JSON
+		if strings.HasPrefix(path, "/api") || strings.Contains(accept, "application/json") {
+			c.JSON(http.StatusNotFound, gin.H{
+				"status":        http.StatusNotFound,
+				"error":         "Rota ou recurso não encontrado na API do Pechincha",
+				"path":          path,
+				"method":        c.Request.Method,
+				"documentation": "/swagger/index.html",
+				"timestamp":     time.Now().UTC().Format(time.RFC3339),
+			})
+			return
+		}
+
+		// Resposta HTML personalizada com o mesmo design system dark e minimalista do Pechincha
+		c.Header("Content-Type", "text/html; charset=utf-8")
+		c.String(http.StatusNotFound, renderNotFoundHTML(path))
+	})
+}
+
+// renderNotFoundHTML gera página de erro 404 formatada no padrão visual do Pechincha
+func renderNotFoundHTML(path string) string {
+	escapedPath := strings.ReplaceAll(path, "<", "&lt;")
+	escapedPath = strings.ReplaceAll(escapedPath, ">", "&gt;")
+	return fmt.Sprintf(`<!doctype html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>404 — Página Não Encontrada | Pechincha</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: #0a0d14;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .card {
+      background: #0e131f;
+      border: 1px solid #1f293d;
+      border-radius: 1rem;
+      padding: 2.5rem 2rem;
+      max-width: 520px;
+      width: 100%%;
+      text-align: center;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: #141c2c;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      color: #34d399;
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 0.35rem 0.85rem;
+      border-radius: 9999px;
+      margin-bottom: 1.25rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background-color: #10b981;
+    }
+    h1 {
+      font-size: 1.875rem;
+      font-weight: 800;
+      color: #ffffff;
+      margin-bottom: 0.75rem;
+      letter-spacing: -0.025em;
+    }
+    p {
+      font-size: 0.875rem;
+      color: #94a3b8;
+      line-height: 1.5;
+      margin-bottom: 1.5rem;
+    }
+    .path-box {
+      background: #070a10;
+      border: 1px solid #182234;
+      border-radius: 0.5rem;
+      padding: 0.6rem 0.85rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.75rem;
+      color: #6ee7b7;
+      word-break: break-all;
+      margin-bottom: 1.75rem;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .btn-primary {
+      background: #10b981;
+      color: #022c22;
+      font-weight: 700;
+      font-size: 0.875rem;
+      padding: 0.75rem 1.25rem;
+      border-radius: 0.5rem;
+      text-decoration: none;
+      transition: background 0.15s ease;
+      display: inline-block;
+    }
+    .btn-primary:hover { background: #34d399; }
+    .btn-secondary {
+      background: #141c2c;
+      color: #cbd5e1;
+      font-weight: 500;
+      font-size: 0.875rem;
+      padding: 0.75rem 1.25rem;
+      border-radius: 0.5rem;
+      text-decoration: none;
+      border: 1px solid #232f48;
+      transition: background 0.15s ease;
+      display: inline-block;
+    }
+    .btn-secondary:hover { background: #1c273e; color: #ffffff; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">
+      <span class="dot"></span>
+      ERRO 404 &bull; NÃO ENCONTRADO
+    </div>
+    <h1>Corredor Não Encontrado</h1>
+    <p>A rota solicitada não existe ou foi descontinuada na infraestrutura do Pechincha.</p>
+    <div class="path-box">Rota: %s</div>
+    <div class="actions">
+      <a href="/" class="btn-primary">Voltar para o Pechincha</a>
+      <a href="/swagger/index.html" class="btn-secondary">Documentação da API (Swagger)</a>
+    </div>
+  </div>
+</body>
+</html>`, escapedPath)
 }
 
 // @Summary      Health Check

@@ -19,7 +19,7 @@
   export type TabId = 'dashboard' | 'purchases' | 'pantry' | 'shopping-list' | 'household' | 'stores';
 
   interface Props {
-    activeTab: TabId;
+    activeTab: TabId | '404';
     pantryAlertCount?: number;
     onselectTab: (tab: TabId) => void;
     onopenPurchaseModal: () => void;
