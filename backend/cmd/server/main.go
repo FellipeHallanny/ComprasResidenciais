@@ -145,6 +145,8 @@ func main() {
 	analyticsService := services.NewAnalyticsService(purchaseRepository, productRepository, embedder)
 	userService := services.NewUserService(userRepository)
 	authService := services.NewAuthService(userRepository, cfg.JWTSecret)
+	settlementRepository := pgRepo.NewSettlementRepository(pool)
+	settlementService := services.NewSettlementService(settlementRepository)
 
 	// 6. Adaptador do Bot do Telegram (se configurado)
 	var tgBot *telegramHandler.BotHandler
@@ -169,6 +171,7 @@ func main() {
 	purchaseService.SetPantryService(pantryService)
 	if tgBot != nil {
 		tgBot.SetPantryService(pantryService)
+		tgBot.SetSettlementService(settlementService)
 	}
 
 	// Recálculo inicial da despensa e Scheduler de alertas preventivos em background
@@ -210,7 +213,7 @@ func main() {
 		c.Redirect(http.StatusMovedPermanently, "/swagger/index.html")
 	})
 
-	handler := httpHandler.NewHTTPHandler(purchaseService, analyticsService, userService, authService, pantryService, storeRepository, cnpjService, cepService, pool)
+	handler := httpHandler.NewHTTPHandler(purchaseService, analyticsService, userService, authService, pantryService, settlementService, storeRepository, cnpjService, cepService, pool)
 	handler.RegisterRoutes(router)
 
 	// Configuração robusta de timeouts do servidor HTTP

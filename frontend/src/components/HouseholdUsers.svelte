@@ -16,10 +16,13 @@
     Lock,
     Send,
     Unlink,
-    Copy
+    Copy,
+    Wallet,
+    QrCode
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
+  import SettlementView from './SettlementView.svelte';
 
   interface Props {
     users: User[];
@@ -30,6 +33,7 @@
   let { users, loading, onrefresh }: Props = $props();
 
   const userList = $derived(users ?? []);
+  let householdTab = $state<'settlement' | 'users'>('settlement');
 
   let editingUser = $state<User | null>(null);
   let name = $state('');
@@ -48,6 +52,12 @@
   let telegramLoading = $state(false);
   let telegramCopied = $state(false);
 
+  // SplitWise & Pix State
+  let pixKey = $state('');
+  let pixKeyType = $state<'CPF' | 'EMAIL' | 'PHONE' | 'EVP'>('CPF');
+  let pixCity = $state('SAO PAULO');
+  let splitWeight = $state(1.0);
+
   function startEdit(user: User) {
     editingUser = user;
     name = user.name;
@@ -55,6 +65,10 @@
     phone = user.phone || '';
     role = user.role || 'MEMBER';
     isBlocked = !!user.is_blocked;
+    pixKey = user.pix_key || '';
+    pixKeyType = (user.pix_key_type as any) || 'CPF';
+    pixCity = user.pix_city || 'SAO PAULO';
+    splitWeight = user.split_weight || 1.0;
     password = '';
     errorMessage = '';
     feedbackMessage = '';
@@ -68,6 +82,10 @@
     role = 'MEMBER';
     password = '';
     isBlocked = false;
+    pixKey = '';
+    pixKeyType = 'CPF';
+    pixCity = 'SAO PAULO';
+    splitWeight = 1.0;
     errorMessage = '';
   }
 
@@ -92,22 +110,42 @@
           is_blocked: isBlocked,
           new_password: password.trim() ? password.trim() : undefined,
         });
+
+        await api.updateUserSplitConfig(editingUser.id, {
+          pix_key: pixKey.trim(),
+          pix_key_type: pixKeyType,
+          pix_city: pixCity.trim() || 'SAO PAULO',
+          split_weight: splitWeight > 0 ? splitWeight : 1.0,
+        });
+
         feedbackMessage = 'Morador atualizado com sucesso.';
         cancelEdit();
       } else {
         // Modo Criação
-        await api.createUser({
+        const newUser = await api.createUser({
           name: name.trim(),
           email: email.trim(),
           phone: phone.trim(),
           password: password.trim(),
           role,
         });
+
+        if (pixKey.trim() || splitWeight !== 1.0) {
+          await api.updateUserSplitConfig(newUser.id, {
+            pix_key: pixKey.trim(),
+            pix_key_type: pixKeyType,
+            pix_city: pixCity.trim() || 'SAO PAULO',
+            split_weight: splitWeight > 0 ? splitWeight : 1.0,
+          });
+        }
+
         name = '';
         email = '';
         phone = '';
         password = '';
         role = 'MEMBER';
+        pixKey = '';
+        splitWeight = 1.0;
         feedbackMessage = 'Morador cadastrado com sucesso.';
       }
       onrefresh();
@@ -199,19 +237,40 @@
     </div>
   </div>
 
-  <!-- Messages -->
-  {#if feedbackMessage}
-    <div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs flex items-center gap-2" aria-live="polite">
-      <CheckCircle class="w-4 h-4 shrink-0" aria-hidden="true" />
-      <span>{feedbackMessage}</span>
-    </div>
-  {/if}
-  {#if errorMessage}
-    <div class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-center gap-2" aria-live="polite">
-      <AlertCircle class="w-4 h-4 shrink-0" aria-hidden="true" />
-      <span>{errorMessage}</span>
-    </div>
-  {/if}
+  <!-- Sub-Tabs: Rateio & Pix vs Moradores -->
+  <div class="flex items-center gap-1 bg-[#090d16] p-1 rounded-xl border border-[#1b2234] w-fit shadow-xs">
+    <button
+      onclick={() => (householdTab = 'settlement')}
+      class="px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer {householdTab === 'settlement' ? 'bg-[#182030] text-emerald-400 border border-[#26334d] shadow-sm' : 'text-slate-400 hover:text-white'}"
+    >
+      <Wallet class="w-3.5 h-3.5" aria-hidden="true" />
+      <span>Rateio & Pix ("SplitWise")</span>
+    </button>
+    <button
+      onclick={() => (householdTab = 'users')}
+      class="px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer {householdTab === 'users' ? 'bg-[#182030] text-emerald-400 border border-[#26334d] shadow-sm' : 'text-slate-400 hover:text-white'}"
+    >
+      <Users class="w-3.5 h-3.5" aria-hidden="true" />
+      <span>Gerenciar Moradores ({userList.length})</span>
+    </button>
+  </div>
+
+  {#if householdTab === 'settlement'}
+    <SettlementView onuserupdated={onrefresh} />
+  {:else}
+    <!-- Messages -->
+    {#if feedbackMessage}
+      <div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs flex items-center gap-2" aria-live="polite">
+        <CheckCircle class="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span>{feedbackMessage}</span>
+      </div>
+    {/if}
+    {#if errorMessage}
+      <div class="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-center gap-2" aria-live="polite">
+        <AlertCircle class="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span>{errorMessage}</span>
+      </div>
+    {/if}
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
     <!-- Form to add/edit user -->
@@ -314,6 +373,65 @@
               class="w-full pl-8 pr-3 py-2 bg-[#090d16] border border-[#1b2234] focus:border-emerald-500/60 rounded-lg text-slate-100 text-xs focus:outline-none transition-colors"
             />
             <Lock class="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5 pointer-events-none" aria-hidden="true" />
+          </div>
+        </div>
+
+        <!-- SplitWise & Pix Fields -->
+        <div class="pt-2 border-t border-[#1b2234] space-y-3">
+          <span class="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider block">Dados Financeiros (Pix & Rateio)</span>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label for="form-pix-type" class="block text-xs font-medium text-slate-300 mb-1">Tipo Pix</label>
+              <select
+                id="form-pix-type"
+                bind:value={pixKeyType}
+                class="w-full px-2 py-2 bg-[#090d16] border border-[#1b2234] focus:border-emerald-500/60 rounded-lg text-slate-100 text-xs focus:outline-none"
+              >
+                <option value="CPF">CPF</option>
+                <option value="EMAIL">E-mail</option>
+                <option value="PHONE">Celular</option>
+                <option value="EVP">Aleatória</option>
+              </select>
+            </div>
+
+            <div class="col-span-2">
+              <label for="form-pix-key" class="block text-xs font-medium text-slate-300 mb-1">Chave Pix</label>
+              <input
+                id="form-pix-key"
+                type="text"
+                bind:value={pixKey}
+                placeholder="Chave para receber reembolsos"
+                class="w-full px-3 py-2 bg-[#090d16] border border-[#1b2234] focus:border-emerald-500/60 rounded-lg text-slate-100 text-xs font-mono focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="form-pix-city" class="block text-xs font-medium text-slate-300 mb-1">Cidade Pix</label>
+              <input
+                id="form-pix-city"
+                type="text"
+                maxlength="15"
+                bind:value={pixCity}
+                placeholder="SAO PAULO"
+                class="w-full px-3 py-2 bg-[#090d16] border border-[#1b2234] focus:border-emerald-500/60 rounded-lg text-slate-100 text-xs uppercase focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label for="form-split-weight" class="block text-xs font-medium text-slate-300 mb-1">Peso no Rateio</label>
+              <input
+                id="form-split-weight"
+                type="number"
+                step="0.1"
+                min="0.1"
+                max="10.0"
+                bind:value={splitWeight}
+                class="w-full px-3 py-2 bg-[#090d16] border border-[#1b2234] focus:border-emerald-500/60 rounded-lg text-slate-100 text-xs font-bold tabular-nums focus:outline-none"
+              />
+            </div>
           </div>
         </div>
 
@@ -478,6 +596,7 @@
       {/if}
     </div>
   </div>
+  {/if}
 </div>
 
 <!-- Telegram Link Modal -->

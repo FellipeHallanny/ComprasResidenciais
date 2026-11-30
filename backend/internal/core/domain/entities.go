@@ -32,6 +32,10 @@ type User struct {
 	Phone            string    `json:"phone,omitempty"`
 	PasswordHash     string    `json:"-"`
 	Role             string    `json:"role"`
+	PixKey           string    `json:"pix_key,omitempty"`
+	PixKeyType       string    `json:"pix_key_type,omitempty"`
+	PixCity          string    `json:"pix_city,omitempty"`
+	SplitWeight      float64   `json:"split_weight"`
 	IsBlocked        bool      `json:"is_blocked"` // 1 byte + 7 bytes trailing padding
 	TelegramChatID   *int64    `json:"telegram_chat_id,omitempty"`
 	TelegramUsername string    `json:"telegram_username,omitempty"`
@@ -98,6 +102,7 @@ type Purchase struct {
 	Status      PurchaseStatus `json:"status"`
 	Origin      PurchaseOrigin `json:"origin"`
 	FiscalKey   string         `json:"fiscal_key,omitempty"`
+	IsShared    bool           `json:"is_shared"`
 	Items       []PurchaseItem `json:"items,omitempty"`
 }
 

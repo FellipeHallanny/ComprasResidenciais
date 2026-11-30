@@ -206,3 +206,21 @@ type CNPJService interface {
 type CEPService interface {
 	Lookup(ctx context.Context, cep string) (*domain.CEPDetails, error)
 }
+
+// SettlementRepository define o contrato de persistência para o módulo de conciliação financeira e Pix
+type SettlementRepository interface {
+	GetCumulativeData(ctx context.Context) ([]domain.User, map[uuid.UUID]float64, []domain.SettlementTransfer, error)
+	CreateTransfer(ctx context.Context, transfer *domain.SettlementTransfer) error
+	ListRecentTransfers(ctx context.Context, limit int) ([]domain.SettlementTransfer, error)
+	UpdateUserSplitConfig(ctx context.Context, userID uuid.UUID, pixKey, pixKeyType, pixCity string, splitWeight float64) error
+	UpdatePurchaseShared(ctx context.Context, purchaseID uuid.UUID, isShared bool) error
+}
+
+// SettlementService define os casos de uso para o rateio doméstico, minimização de fluxo e emissão de Pix
+type SettlementService interface {
+	GetHouseholdBalance(ctx context.Context) (*domain.HouseholdBalanceView, error)
+	CreateTransfer(ctx context.Context, req domain.CreateTransferRequest, operatorID *uuid.UUID) (*domain.SettlementTransfer, error)
+	ListRecentTransfers(ctx context.Context, limit int) ([]domain.SettlementTransfer, error)
+	UpdateUserSplitConfig(ctx context.Context, userID uuid.UUID, req domain.UpdateUserSplitConfigRequest) error
+	UpdatePurchaseShared(ctx context.Context, purchaseID uuid.UUID, isShared bool) error
+}

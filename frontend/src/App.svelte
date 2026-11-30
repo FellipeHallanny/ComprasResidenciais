@@ -117,12 +117,12 @@
 
   // When purchase is created, confirmed, or updated successfully
   function handlePurchaseSuccess(purchase: Purchase) {
-    const wasEditing = !!editingPurchase;
+    const wasEditingConfirmed = !!editingPurchase && editingPurchase.status !== 'DRAFT';
     isPurchaseModalOpen = false;
     editingPurchase = null;
-    globalNotification = wasEditing
+    globalNotification = wasEditingConfirmed
       ? `Compra no valor de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(purchase.total_amount)} atualizada com sucesso pelo administrador!`
-      : `Compra no valor de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(purchase.total_amount)} registrada e confirmada com sucesso!`;
+      : `Compra no valor de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(purchase.total_amount)} confirmada e registrada com sucesso!`;
     refreshPurchases();
     refreshStores();
     if (selectedProduct) {
@@ -133,10 +133,11 @@
     }, 6000);
   }
 
-  // Handle opening edit mode for a purchase (Exclusive to ADMIN)
+  // Handle opening edit or confirmation mode for a purchase
   function handleEditPurchase(p: Purchase) {
-    if (!auth.isAdmin) {
-      alert('Acesso restrito: apenas administradores da residência têm permissão para editar notas fiscais registradas.');
+    // Rascunhos podem ser revisados e confirmados por qualquer morador
+    if (!auth.isAdmin && p.status !== 'DRAFT') {
+      alert('Acesso restrito: apenas administradores da residência têm permissão para editar notas fiscais já registradas.');
       return;
     }
     editingPurchase = p;
@@ -258,7 +259,7 @@
 
     <!-- Main Content Container -->
     <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-      {#if activeTab === 'dashboard'}
+      {#if activeTab === 'dashboard'}\
         <!-- Zero Data Welcome Banner -->
         {#if !loadingUsers && !loadingStores && users.length === 0 && stores.length === 0}
           <div class="mb-8 p-5 sm:p-6 rounded-xl bg-[#0e131f] border border-[#1b2234]">

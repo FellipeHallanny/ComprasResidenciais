@@ -224,6 +224,10 @@ func (s *purchaseService) buildDraftFromParsed(ctx context.Context, parsed *port
 }
 
 func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error) {
+	if purchase.ID == uuid.Nil {
+		return nil, errors.New("id da compra é obrigatório")
+	}
+
 	if purchase.UserID == uuid.Nil {
 		return nil, errors.New("user_id (comprador) is mandatory to confirm purchase")
 	}
@@ -233,12 +237,55 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 		return nil, fmt.Errorf("invalid user_id: %w", err)
 	}
 
+	existing, err := s.purchaseRepo.GetPurchaseByID(ctx, purchase.ID)
+	if err != nil {
+		return nil, fmt.Errorf("compra não encontrada: %w", err)
+	}
+
+	if purchase.StoreID == uuid.Nil {
+		purchase.StoreID = existing.StoreID
+	} else {
+		if _, err := s.storeRepo.GetByID(ctx, purchase.StoreID); err != nil {
+			return nil, fmt.Errorf("estabelecimento inválido: %w", err)
+		}
+	}
+
+	if purchase.PurchasedAt.IsZero() {
+		purchase.PurchasedAt = existing.PurchasedAt
+	}
+
+	if purchase.Origin == "" {
+		purchase.Origin = existing.Origin
+	}
+
+	if purchase.FiscalKey == "" {
+		purchase.FiscalKey = existing.FiscalKey
+	}
+
+	if purchase.CreatedAt.IsZero() {
+		purchase.CreatedAt = existing.CreatedAt
+	}
+
+	if len(purchase.Items) == 0 {
+		return nil, errors.New("a compra precisa conter pelo menos um item")
+	}
+
 	var total float64
 	for i := range purchase.Items {
-		if err := purchase.Items[i].NormalizeUnits(); err != nil {
+		item := &purchase.Items[i]
+		if item.ID == uuid.Nil {
+			item.ID = uuid.New()
+		}
+		item.PurchaseID = purchase.ID
+		if item.CreatedAt.IsZero() {
+			item.CreatedAt = time.Now()
+		}
+		item.UpdatedAt = time.Now()
+
+		if err := item.NormalizeUnits(); err != nil {
 			return nil, err
 		}
-		effectiveItemPrice := purchase.Items[i].TotalPrice - purchase.Items[i].Discount
+		effectiveItemPrice := item.TotalPrice - item.Discount
 		if effectiveItemPrice < 0 {
 			effectiveItemPrice = 0
 		}
@@ -297,7 +344,12 @@ func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.P
 	}
 
 	if purchase.Status == "" {
-		purchase.Status = existing.Status
+		// Se a compra era rascunho e agora possui um comprador associado, promove automaticamente para confirmada
+		if existing.Status == domain.PurchaseStatusDraft && purchase.UserID != uuid.Nil {
+			purchase.Status = domain.PurchaseStatusConfirmed
+		} else {
+			purchase.Status = existing.Status
+		}
 	}
 
 	if purchase.Origin == "" {

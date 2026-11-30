@@ -94,15 +94,16 @@ type MessageResponse struct {
 }
 
 type HTTPHandler struct {
-	purchaseService  ports.PurchaseService
-	analyticsService ports.AnalyticsService
-	userService      ports.UserService
-	authService      ports.AuthService
-	pantryService    ports.PantryService
-	storeRepo        ports.StoreRepository
-	cnpjService      ports.CNPJService
-	cepService       ports.CEPService
-	pool             *pgxpool.Pool
+	purchaseService   ports.PurchaseService
+	analyticsService  ports.AnalyticsService
+	userService       ports.UserService
+	authService       ports.AuthService
+	pantryService     ports.PantryService
+	settlementService ports.SettlementService
+	storeRepo         ports.StoreRepository
+	cnpjService       ports.CNPJService
+	cepService        ports.CEPService
+	pool              *pgxpool.Pool
 }
 
 func NewHTTPHandler(
@@ -111,21 +112,23 @@ func NewHTTPHandler(
 	userService ports.UserService,
 	authService ports.AuthService,
 	pantryService ports.PantryService,
+	settlementService ports.SettlementService,
 	storeRepo ports.StoreRepository,
 	cnpjService ports.CNPJService,
 	cepService ports.CEPService,
 	pool *pgxpool.Pool,
 ) *HTTPHandler {
 	return &HTTPHandler{
-		purchaseService:  purchaseService,
-		analyticsService: analyticsService,
-		userService:      userService,
-		authService:      authService,
-		pantryService:    pantryService,
-		storeRepo:        storeRepo,
-		cnpjService:      cnpjService,
-		cepService:       cepService,
-		pool:             pool,
+		purchaseService:   purchaseService,
+		analyticsService:  analyticsService,
+		userService:       userService,
+		authService:       authService,
+		pantryService:     pantryService,
+		settlementService: settlementService,
+		storeRepo:         storeRepo,
+		cnpjService:       cnpjService,
+		cepService:        cepService,
+		pool:              pool,
 	}
 }
 
@@ -201,6 +204,13 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			protected.PATCH("/pantry/:id/status", h.updatePantryItemStatus)
 			protected.PATCH("/pantry/:id/monitor", h.togglePantryItemMonitored)
 			protected.POST("/pantry/recalculate", h.recalculatePantry)
+
+			// Rateio Financeiro Doméstico ("SplitWise Residencial") & QR Code Pix
+			protected.GET("/settlements/balance", h.getHouseholdBalance)
+			protected.POST("/settlements/transfers", h.createSettlementTransfer)
+			protected.GET("/settlements/transfers", h.listSettlementTransfers)
+			protected.PATCH("/users/:id/split-config", h.updateUserSplitConfig)
+			protected.PATCH("/purchases/:id/shared", h.updatePurchaseShared)
 
 			// Admin / Manutenção (Apenas ADMIN com confirmação explícita)
 			//protected.POST("/admin/reset-database", RequireAdminMiddleware(), h.resetDatabase)
@@ -806,9 +816,9 @@ func (h *HTTPHandler) uploadReceipt(c *gin.Context) {
 		return
 	}
 
-	// 2. Validação antecipada do Content-Type
+	// 2. Validação antecipada do Content-Type (Imagens, PDFs e Áudios para IA Gemini)
 	mimeType := strings.ToLower(strings.TrimSpace(fileHeader.Header.Get("Content-Type")))
-	allowedMimes := map[string]bool{
+	allowedImageMimes := map[string]bool{
 		"image/jpeg":      true,
 		"image/png":       true,
 		"image/webp":      true,
@@ -816,9 +826,24 @@ func (h *HTTPHandler) uploadReceipt(c *gin.Context) {
 		"image/heif":      true,
 		"application/pdf": true,
 	}
-	if mimeType != "" && !allowedMimes[mimeType] {
+	allowedAudioMimes := map[string]bool{
+		"audio/m4a":   true,
+		"audio/x-m4a": true,
+		"audio/mp4":   true,
+		"audio/aac":   true,
+		"audio/ogg":   true,
+		"audio/mpeg":  true,
+		"audio/mp3":   true,
+		"audio/wav":   true,
+		"audio/webm":  true,
+	}
+
+	isAudio := allowedAudioMimes[mimeType]
+	isImage := allowedImageMimes[mimeType]
+
+	if mimeType != "" && !isAudio && !isImage {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error": fmt.Sprintf("tipo de arquivo não suportado (%s). Formatos permitidos: JPG, PNG, WebP, HEIC, PDF", mimeType),
+			"error": fmt.Sprintf("tipo de arquivo não suportado (%s). Formatos permitidos: JPG, PNG, WebP, HEIC, PDF ou áudios (M4A, MP3, OGG, WAV)", mimeType),
 		})
 		return
 	}
@@ -847,15 +872,35 @@ func (h *HTTPHandler) uploadReceipt(c *gin.Context) {
 	}
 
 	uploadStart := time.Now()
-	draft, err := h.purchaseService.ProcessReceiptFile(c.Request.Context(), fileBytes, mimeType)
-	if err != nil {
-		observability.ReceiptProcessingTotal.WithLabelValues("gemini", "error").Inc()
-		observability.ErrorsTotal.WithLabelValues("ai").Inc()
-		slog.ErrorContext(c.Request.Context(), "Falha ao processar o cupom fiscal através do serviço de inteligência artificial", slog.Any("error", err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao processar o cupom fiscal através do serviço de inteligência artificial"})
-		return
+	var draft *domain.Purchase
+
+	if isAudio {
+		var parseErr error
+		draft, _, parseErr = h.purchaseService.ProcessAudioPurchase(c.Request.Context(), fileBytes, mimeType)
+		if parseErr != nil {
+			observability.ReceiptProcessingTotal.WithLabelValues("gemini_voice", "error").Inc()
+			observability.ErrorsTotal.WithLabelValues("ai").Inc()
+			slog.ErrorContext(c.Request.Context(), "Falha ao processar o áudio através do serviço de inteligência artificial", slog.Any("error", parseErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao processar o áudio através do serviço de inteligência artificial"})
+			return
+		}
+		if draft == nil {
+			c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "Nenhum item ou compra identificado no áudio gravado"})
+			return
+		}
+		observability.ReceiptProcessingTotal.WithLabelValues("gemini_voice", "success").Inc()
+	} else {
+		var imgErr error
+		draft, imgErr = h.purchaseService.ProcessReceiptFile(c.Request.Context(), fileBytes, mimeType)
+		if imgErr != nil {
+			observability.ReceiptProcessingTotal.WithLabelValues("gemini", "error").Inc()
+			observability.ErrorsTotal.WithLabelValues("ai").Inc()
+			slog.ErrorContext(c.Request.Context(), "Falha ao processar o cupom fiscal através do serviço de inteligência artificial", slog.Any("error", imgErr))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao processar o cupom fiscal através do serviço de inteligência artificial"})
+			return
+		}
+		observability.ReceiptProcessingTotal.WithLabelValues("gemini", "success").Inc()
 	}
-	observability.ReceiptProcessingTotal.WithLabelValues("gemini", "success").Inc()
 	observability.ReceiptProcessingDuration.WithLabelValues("gemini").Observe(time.Since(uploadStart).Seconds())
 
 	c.JSON(http.StatusCreated, draft)
@@ -1400,4 +1445,144 @@ func (h *HTTPHandler) recalculatePantry(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "Previsões da despensa recalculadas com sucesso"})
+}
+
+// @Summary      Consultar balanço do rateio doméstico e Pix
+// @Description  Retorna o balanço líquido acumulado da residência, cota justa por morador e transferências Pix sugeridas
+// @Tags         Settlement
+// @Security     BearerAuth
+// @Produce      json
+// @Success      200  {object}  domain.HouseholdBalanceView
+// @Failure      500  {object}  ErrorResponse
+// @Router       /settlements/balance [get]
+func (h *HTTPHandler) getHouseholdBalance(c *gin.Context) {
+	balance, err := h.settlementService.GetHouseholdBalance(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, balance)
+}
+
+// @Summary      Registrar transferência / pagamento entre moradores
+// @Description  Registra um pagamento efetuado (ex: via Pix) para liquidar o saldo devedor
+// @Tags         Settlement
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        request  body      domain.CreateTransferRequest  true  "Dados do pagamento"
+// @Success      201      {object}  domain.SettlementTransfer
+// @Failure      400      {object}  ErrorResponse
+// @Failure      500      {object}  ErrorResponse
+// @Router       /settlements/transfers [post]
+func (h *HTTPHandler) createSettlementTransfer(c *gin.Context) {
+	var req domain.CreateTransferRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	var operatorID *uuid.UUID
+	if user, exists := c.Get("user"); exists {
+		if u, ok := user.(*domain.User); ok && u != nil {
+			operatorID = &u.ID
+		}
+	}
+
+	transfer, err := h.settlementService.CreateTransfer(c.Request.Context(), req, operatorID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusCreated, transfer)
+}
+
+// @Summary      Listar histórico de transferências
+// @Description  Retorna as transferências recentes de conciliação financeira
+// @Tags         Settlement
+// @Security     BearerAuth
+// @Produce      json
+// @Param        limit  query     int  false  "Quantidade máxima (padrão 20)"
+// @Success      200    {array}   domain.SettlementTransfer
+// @Failure      500    {object}  ErrorResponse
+// @Router       /settlements/transfers [get]
+func (h *HTTPHandler) listSettlementTransfers(c *gin.Context) {
+	limit := 20
+	if l := c.Query("limit"); l != "" {
+		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 {
+			limit = parsed
+		}
+	}
+
+	transfers, err := h.settlementService.ListRecentTransfers(c.Request.Context(), limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, transfers)
+}
+
+// @Summary      Atualizar chave Pix e peso de rateio do morador
+// @Description  Atualiza as preferências financeiras do morador (chave Pix, tipo, cidade e peso no rateio)
+// @Tags         Settlement
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                               true  "ID do Morador"
+// @Param        request  body      domain.UpdateUserSplitConfigRequest  true  "Configurações financeiras"
+// @Success      200      {object}  MessageResponse
+// @Failure      400      {object}  ErrorResponse
+// @Router       /users/{id}/split-config [patch]
+func (h *HTTPHandler) updateUserSplitConfig(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de usuário inválido"})
+		return
+	}
+
+	var req domain.UpdateUserSplitConfigRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.settlementService.UpdateUserSplitConfig(c.Request.Context(), id, req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "Configurações de rateio e Pix atualizadas com sucesso"})
+}
+
+// @Summary      Alternar flag de compra compartilhada
+// @Description  Define se uma compra entra no rateio da residência (is_shared = true) ou se é 100% pessoal
+// @Tags         Settlement
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                              true  "ID da Compra"
+// @Param        request  body      domain.TogglePurchaseSharedRequest  true  "Status compartilhado"
+// @Success      200      {object}  MessageResponse
+// @Failure      400      {object}  ErrorResponse
+// @Router       /purchases/{id}/shared [patch]
+func (h *HTTPHandler) updatePurchaseShared(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de compra inválido"})
+		return
+	}
+
+	var req domain.TogglePurchaseSharedRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	if err := h.settlementService.UpdatePurchaseShared(c.Request.Context(), id, req.IsShared); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "message": "Status de compartilhamento da compra atualizado com sucesso"})
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"regexp"
@@ -24,18 +25,24 @@ var fiscalKeyRegex = regexp.MustCompile(`^[0-9]{44}$`)
 
 // BotHandler gerencia a interação do bot do Telegram com os serviços da aplicação
 type BotHandler struct {
-	bot              *tgbotapi.BotAPI
-	purchaseService  ports.PurchaseService
-	userService      ports.UserService
-	analyticsService ports.AnalyticsService
-	pantryService    ports.PantryService
-	httpClient       *http.Client
-	pendingDrafts    sync.Map // chave: chatID (int64), valor: *domain.Purchase
+	bot               *tgbotapi.BotAPI
+	purchaseService   ports.PurchaseService
+	userService       ports.UserService
+	analyticsService  ports.AnalyticsService
+	pantryService     ports.PantryService
+	settlementService ports.SettlementService
+	httpClient        *http.Client
+	pendingDrafts     sync.Map // chave: chatID (int64), valor: *domain.Purchase
 }
 
 // SetPantryService configura o serviço de despensa inteligente para interação com o bot
 func (b *BotHandler) SetPantryService(ps ports.PantryService) {
 	b.pantryService = ps
+}
+
+// SetSettlementService configura o serviço de rateio e conciliação Pix para interação com o bot
+func (b *BotHandler) SetSettlementService(ss ports.SettlementService) {
+	b.settlementService = ss
 }
 
 // NewBotHandler cria uma nova instância do adaptador do Telegram
@@ -151,6 +158,8 @@ func (b *BotHandler) handleUpdate(ctx context.Context, update tgbotapi.Update) {
 			b.handleStatus(ctx, chatID)
 		case "resumo":
 			b.handleSummary(ctx, chatID)
+		case "rateio", "splitwise", "pix":
+			b.handleSettlement(ctx, chatID)
 		case "ajuda", "help":
 			b.handleHelp(chatID)
 		default:
@@ -294,9 +303,65 @@ func (b *BotHandler) handleHelp(chatID int64) {
 		"/vincular <código> - Conectar sua conta do sistema\n" +
 		"/status - Ver morador atualmente conectado\n" +
 		"/resumo - Exibir gastos e estatísticas do mês\n" +
+		"/rateio - Ver balanço de rateio (SplitWise) e Pix\n" +
 		"/ajuda - Mostra esta mensagem de ajuda\n\n" +
 		"Para enviar notas fiscais, basta mandar a foto, PDF, chave de 44 dígitos ou gravar um áudio!"
 	b.replyMarkdown(chatID, msg)
+}
+
+func (b *BotHandler) handleSettlement(ctx context.Context, chatID int64) {
+	if b.settlementService == nil {
+		b.reply(chatID, "❌ Módulo de rateio não configurado no momento.")
+		return
+	}
+
+	balance, err := b.settlementService.GetHouseholdBalance(ctx)
+	if err != nil {
+		b.reply(chatID, "❌ Não foi possível calcular o balanço de rateio no momento.")
+		return
+	}
+
+	var sb strings.Builder
+	sb.WriteString("💰 **Rateio Residencial (\"SplitWise\")**\n\n")
+	sb.WriteString(fmt.Sprintf("🛒 Total Compartilhado: **R$ %.2f**\n\n", balance.TotalSharedSpent))
+
+	sb.WriteString("👥 **Balanço dos Moradores:**\n")
+	for _, ub := range balance.UserBalances {
+		statusIcon := "🟢"
+		statusDesc := fmt.Sprintf("+R$ %.2f (a receber)", ub.CurrentBalance)
+		if ub.CurrentBalance < -0.009 {
+			statusIcon = "🔴"
+			statusDesc = fmt.Sprintf("-R$ %.2f (a pagar)", math.Abs(ub.CurrentBalance))
+		} else if math.Abs(ub.CurrentBalance) <= 0.009 {
+			statusIcon = "⚪"
+			statusDesc = "R$ 0,00 (quitado)"
+		}
+
+		sb.WriteString(fmt.Sprintf("%s **%s** (%.0f%%)\n", statusIcon, ub.UserName, ub.SharePercentage))
+		sb.WriteString(fmt.Sprintf("   • Pagou em compras: R$ %.2f\n", ub.TotalPaid))
+		sb.WriteString(fmt.Sprintf("   • Cota justa devida: R$ %.2f\n", ub.FairShare))
+		sb.WriteString(fmt.Sprintf("   • Saldo: **%s**\n\n", statusDesc))
+	}
+
+	if len(balance.SuggestedTransfers) == 0 {
+		sb.WriteString("✨ **Contas equilibradas!** Nenhuma transferência pendente na casa.")
+		b.replyMarkdown(chatID, sb.String())
+		return
+	}
+
+	sb.WriteString("💸 **Transferências Recomendadas:**\n")
+	for _, st := range balance.SuggestedTransfers {
+		sb.WriteString(fmt.Sprintf("👉 **%s** deve transferir **R$ %.2f** para **%s**\n", st.FromUserName, st.Amount, st.ToUserName))
+		if st.PixPayload != "" {
+			sb.WriteString("📱 *Pix Copia e Cola:*\n")
+			sb.WriteString(fmt.Sprintf("`%s`\n", st.PixPayload))
+		} else if strings.TrimSpace(st.PixKey) != "" {
+			sb.WriteString(fmt.Sprintf("🔑 Chave Pix (%s): `%s`\n", st.PixKeyType, st.PixKey))
+		}
+		sb.WriteString("\n")
+	}
+
+	b.replyMarkdown(chatID, sb.String())
 }
 
 func (b *BotHandler) handlePhoto(ctx context.Context, chatID int64, user *domain.User, photos []tgbotapi.PhotoSize) {

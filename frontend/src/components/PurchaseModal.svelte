@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
   import {
     X,
     Upload,
@@ -20,7 +20,9 @@
     Building2,
     MapPin,
     ShieldCheck,
-    Loader2
+    Clock,
+    Loader2,
+    Users
   } from '@lucide/svelte';
   import type { User, Store as StoreType, Purchase, PurchaseItem, CanonicalProduct, CNPJDetails } from '../types';
   import { api } from '../lib/api';
@@ -47,7 +49,8 @@
 
   const userList = $derived(users ?? []);
   const storeList = $derived(stores ?? []);
-  const isEditMode = $derived(!!initialPurchase);
+  const isDraftPurchase = $derived(!!initialPurchase && initialPurchase.status === 'DRAFT');
+  const isEditMode = $derived(!!initialPurchase && initialPurchase.status !== 'DRAFT');
 
   type TabMode = 'upload' | 'sefaz' | 'manual';
   let activeTab = $state<TabMode>('upload');
@@ -93,21 +96,36 @@
   ]);
 
   let discountTotal = $state(0);
+  let isShared = $state(true);
 
-  // Reage à alteração de initialPurchase (quando aberto para edição)
+  // Sincroniza estado a partir de initialPurchase (edição ou confirmação de rascunho vindo da lista)
+  let lastLoadedPurchaseId = $state<string | null>(null);
+
   $effect(() => {
-    if (initialPurchase) {
+    const current = initialPurchase;
+    if (current && current.id && current.id !== lastLoadedPurchaseId) {
+      lastLoadedPurchaseId = current.id;
       step = 'review';
-      selectedUserId = initialPurchase.user_id || '';
-      selectedStoreId = initialPurchase.store_id || '';
-      if (initialPurchase.purchased_at) {
-        purchaseDate = new Date(initialPurchase.purchased_at).toISOString().split('T')[0];
+      selectedUserId = current.user_id && current.user_id !== '00000000-0000-0000-0000-000000000000' ? current.user_id : '';
+      selectedStoreId = current.store_id && current.store_id !== '00000000-0000-0000-0000-000000000000' ? current.store_id : '';
+      if (current.purchased_at) {
+        purchaseDate = new Date(current.purchased_at).toISOString().split('T')[0];
       }
-      fiscalKey = initialPurchase.fiscal_key || '';
-      if (initialPurchase.items && initialPurchase.items.length > 0) {
-        editableItems = initialPurchase.items.map(it => ({ ...it }));
+      fiscalKey = current.fiscal_key || '';
+      isShared = current.is_shared !== false;
+      if (current.items && current.items.length > 0) {
+        editableItems = current.items.map(it => ({
+          ...it,
+          quantity: Number(it.quantity) || 1,
+          package_size: Number(it.package_size) || 1,
+          package_unit: it.package_unit || 'un',
+          total_price: Number(it.total_price) || 0,
+          discount: Number(it.discount) || 0,
+        }));
       }
-      discountTotal = initialPurchase.discount || 0;
+      discountTotal = Number(current.discount) || 0;
+    } else if (!current) {
+      lastLoadedPurchaseId = null;
     }
   });
 
@@ -495,18 +513,36 @@
       }
 
       if (initialPurchase?.id) {
-        // Modo Edição (Exclusivo Administrador)
-        const payload: Partial<Purchase> = {
-          user_id: selectedUserId,
-          store_id: finalStoreId || initialPurchase.store_id,
-          purchased_at: new Date(purchaseDate).toISOString(),
-          total_amount: reviewTotal,
-          discount: discountTotal,
-          items: editableItems,
-          fiscal_key: cleanKey || initialPurchase.fiscal_key,
-        };
-        const updated = await api.updatePurchase(initialPurchase.id, payload);
-        onsuccess(updated);
+        if (initialPurchase.status === 'DRAFT') {
+          // Confirmação de Rascunho existente vindo da listagem
+          const payload: Partial<Purchase> = {
+            user_id: selectedUserId,
+            store_id: finalStoreId || initialPurchase.store_id,
+            purchased_at: new Date(purchaseDate).toISOString(),
+            total_amount: reviewTotal,
+            discount: discountTotal,
+            is_shared: isShared,
+            items: editableItems,
+            fiscal_key: cleanKey || initialPurchase.fiscal_key,
+            status: 'CONFIRMED',
+          };
+          const confirmed = await api.confirmPurchase(initialPurchase.id, payload);
+          onsuccess(confirmed);
+        } else {
+          // Modo Edição (Exclusivo Administrador de compra já confirmada)
+          const payload: Partial<Purchase> = {
+            user_id: selectedUserId,
+            store_id: finalStoreId || initialPurchase.store_id,
+            purchased_at: new Date(purchaseDate).toISOString(),
+            total_amount: reviewTotal,
+            discount: discountTotal,
+            is_shared: isShared,
+            items: editableItems,
+            fiscal_key: cleanKey || initialPurchase.fiscal_key,
+          };
+          const updated = await api.updatePurchase(initialPurchase.id, payload);
+          onsuccess(updated);
+        }
       } else if (draftPurchase?.id) {
         // Confirmação de Rascunho existente
         const payload: Partial<Purchase> = {
@@ -515,6 +551,7 @@
           purchased_at: new Date(purchaseDate).toISOString(),
           total_amount: reviewTotal,
           discount: discountTotal,
+          is_shared: isShared,
           items: editableItems,
           fiscal_key: cleanKey || draftPurchase.fiscal_key,
         };
@@ -528,6 +565,7 @@
           purchased_at: new Date(purchaseDate).toISOString(),
           total_amount: reviewTotal,
           discount: discountTotal,
+          is_shared: isShared,
           items: editableItems,
           fiscal_key: cleanKey,
         };
@@ -557,7 +595,7 @@
         <div class="h-9 w-9 rounded-xl {isEditMode ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'} flex items-center justify-center border">
           {#if isEditMode}
             <Edit3 class="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
-          {:else if step === 'review'}
+          {:else if step === 'review' || isDraftPurchase}
             <Check class="w-5 h-5 stroke-[2.5]" aria-hidden="true" />
           {:else}
             <FileText class="w-5 h-5" aria-hidden="true" />
@@ -566,19 +604,24 @@
         <div>
           <div class="flex items-center gap-2">
             <h2 id="purchase-modal-title" class="text-lg font-bold text-white text-pretty">
-              {isEditMode ? 'Editar Compra / Nota Fiscal' : (step === 'review' ? 'Conferência do Rascunho de Compra' : 'Registrar Nova Compra')}
+              {isEditMode ? 'Editar Compra / Nota Fiscal' : ((step === 'review' || isDraftPurchase) ? 'Conferência do Rascunho de Compra' : 'Registrar Nova Compra')}
             </h2>
             {#if isEditMode}
               <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
                 <ShieldCheck class="w-3 h-3 text-amber-400" aria-hidden="true" />
                 Apenas Admin
               </span>
+            {:else if isDraftPurchase}
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                <Clock class="w-3 h-3 text-amber-400" aria-hidden="true" />
+                Rascunho Pendente
+              </span>
             {/if}
           </div>
           <p class="text-xs text-slate-400">
             {isEditMode
               ? 'Ajuste valores, quantidades ou itens. O valor total da nota e os preços unitários normalizados serão recalculados automaticamente.'
-              : (step === 'review' ? 'Revise os itens extraídos e vincule o morador antes de salvar' : 'Selecione o método de captura da nota fiscal')}
+              : ((step === 'review' || isDraftPurchase) ? 'Revise os itens extraídos e selecione o morador comprador para confirmar a compra' : 'Selecione o método de captura da nota fiscal')}
           </p>
         </div>
       </div>
@@ -949,6 +992,25 @@
               </div>
             </div>
 
+            <!-- Toggle Compartilhada (Manual) -->
+            <div class="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800">
+              <div class="flex items-center gap-2.5">
+                <div class="h-7 w-7 rounded-lg {isShared ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-400'} flex items-center justify-center shrink-0">
+                  <Users class="w-3.5 h-3.5" aria-hidden="true" />
+                </div>
+                <div>
+                  <div class="text-xs font-semibold text-slate-200">Compra Compartilhada da Casa</div>
+                  <div class="text-[11px] text-slate-400">
+                    {isShared ? 'Esta despesa entra no rateio comum do SplitWise' : 'Compra 100% pessoal (não será dividida entre os moradores)'}
+                  </div>
+                </div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" bind:checked={isShared} class="sr-only peer" />
+                <div class="w-10 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+              </label>
+            </div>
+
             <div class="pt-2 flex justify-end">
               <button
                 onclick={proceedToManualReview}
@@ -1012,6 +1074,25 @@
                 class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-200 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 tabular-nums"
               />
             </div>
+          </div>
+
+          <!-- Toggle Compartilhada (Review) -->
+          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800">
+            <div class="flex items-center gap-2.5">
+              <div class="h-7 w-7 rounded-lg {isShared ? 'bg-emerald-500/10 text-emerald-400' : 'bg-slate-800 text-slate-400'} flex items-center justify-center shrink-0">
+                <Users class="w-3.5 h-3.5" aria-hidden="true" />
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-slate-200">Compra Compartilhada da Casa</div>
+                <div class="text-[11px] text-slate-400">
+                  {isShared ? 'Esta despesa entra no rateio comum do SplitWise' : 'Compra 100% pessoal (não será dividida entre os moradores)'}
+                </div>
+              </div>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" bind:checked={isShared} class="sr-only peer" />
+              <div class="w-10 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+            </label>
           </div>
 
           <!-- Items Table -->
@@ -1232,7 +1313,7 @@
             </div>
 
             <div class="flex items-center gap-3">
-              {#if isEditMode && auth.isAdmin}
+              {#if (isEditMode || isDraftPurchase) && auth.isAdmin}
                 <button
                   type="button"
                   onclick={() => { showDeleteConfirm = true; }}
@@ -1245,7 +1326,7 @@
                 </button>
               {/if}
 
-              {#if isEditMode}
+              {#if isEditMode || isDraftPurchase}
                 <button
                   type="button"
                   onclick={onclose}

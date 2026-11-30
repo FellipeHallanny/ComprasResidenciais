@@ -15,6 +15,10 @@
   DeletePurchaseItemResponse,
   PantryItemStatus,
   PantryItemView,
+  HouseholdBalanceView,
+  SettlementTransfer,
+  CreateTransferRequest,
+  UpdateUserSplitConfigRequest,
 } from '../types';
 import { auth } from './auth.svelte';
 
@@ -383,6 +387,44 @@ export const api = {
       method: 'POST',
     });
     return handleResponse<{ message: string }>(res);
+  },
+
+  // Settlements & SplitWise Pix
+  getHouseholdBalance: async (): Promise<HouseholdBalanceView> => {
+    const res = await authFetch(`${API_BASE}/settlements/balance`);
+    return handleResponse<HouseholdBalanceView>(res);
+  },
+
+  createSettlementTransfer: async (data: CreateTransferRequest): Promise<SettlementTransfer> => {
+    const res = await authFetch(`${API_BASE}/settlements/transfers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<SettlementTransfer>(res);
+  },
+
+  getSettlementTransfers: async (limit = 20): Promise<SettlementTransfer[]> => {
+    const res = await authFetch(`${API_BASE}/settlements/transfers?limit=${limit}`);
+    return handleResponse<SettlementTransfer[]>(res);
+  },
+
+  updateUserSplitConfig: async (id: string, data: UpdateUserSplitConfigRequest): Promise<{ status: string; message: string }> => {
+    const res = await authFetch(`${API_BASE}/users/${id}/split-config`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<{ status: string; message: string }>(res);
+  },
+
+  updatePurchaseShared: async (id: string, isShared: boolean): Promise<{ status: string; message: string }> => {
+    const res = await authFetch(`${API_BASE}/purchases/${id}/shared`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_shared: isShared }),
+    });
+    return handleResponse<{ status: string; message: string }>(res);
   },
 
   // Admin

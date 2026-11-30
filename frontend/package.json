@@ -25,7 +25,9 @@
   },
   "dependencies": {
     "@lucide/svelte": "^1.66.0",
+    "@types/qrcode": "^1.5.6",
     "html5-qrcode": "^2.3.8",
-    "leaflet": "^1.9.4"
+    "leaflet": "^1.9.4",
+    "qrcode": "^1.5.4"
   }
 }

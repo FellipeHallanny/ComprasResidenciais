@@ -7,6 +7,10 @@
   is_blocked: boolean;
   telegram_chat_id?: number;
   telegram_username?: string;
+  pix_key?: string;
+  pix_key_type?: 'CPF' | 'EMAIL' | 'PHONE' | 'EVP';
+  pix_city?: string;
+  split_weight?: number;
   created_at: string;
   updated_at: string;
 }
@@ -96,6 +100,7 @@ export interface Purchase {
   origin: PurchaseOrigin;
   fiscal_key?: string;
   discount?: number; // desconto total da nota (R$)
+  is_shared?: boolean; // Se entra no rateio da casa
   created_at: string;
   updated_at: string;
   items?: PurchaseItem[];
@@ -227,5 +232,70 @@ export interface PantryItemView {
   cheapest_store_name: string;
   cheapest_package_info?: string;
   total_purchases: number;
+}
+
+export interface SettlementTransfer {
+  id: string;
+  from_user_id: string;
+  from_user_name: string;
+  to_user_id: string;
+  to_user_name: string;
+  amount: number;
+  transferred_at: string;
+  payment_method: string;
+  tx_id?: string;
+  notes?: string;
+  created_by_user_id?: string;
+  created_at: string;
+}
+
+export interface SuggestedTransfer {
+  from_user_id: string;
+  from_user_name: string;
+  to_user_id: string;
+  to_user_name: string;
+  amount: number;
+  pix_key: string;
+  pix_key_type: string;
+  pix_payload: string;
+  pix_qr_code_svg?: string;
+}
+
+export interface UserBalanceDetail {
+  user_id: string;
+  user_name: string;
+  split_weight: number;
+  share_percentage: number;
+  total_paid: number;
+  fair_share: number;
+  net_transfers: number;
+  current_balance: number;
+  pix_key?: string;
+  pix_key_type?: string;
+  pix_city?: string;
+}
+
+export interface HouseholdBalanceView {
+  total_shared_spent: number;
+  user_balances: UserBalanceDetail[];
+  suggested_transfers: SuggestedTransfer[];
+  recent_transfers: SettlementTransfer[];
+}
+
+export interface CreateTransferRequest {
+  from_user_id: string;
+  to_user_id: string;
+  amount: number;
+  payment_method?: string;
+  tx_id?: string;
+  notes?: string;
+  transferred_at?: string;
+}
+
+export interface UpdateUserSplitConfigRequest {
+  pix_key: string;
+  pix_key_type: 'CPF' | 'EMAIL' | 'PHONE' | 'EVP';
+  pix_city: string;
+  split_weight: number;
 }
 
