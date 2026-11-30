@@ -145,7 +145,21 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 	// Endpoint robots.txt padrão para crawlers e mecanismos de busca
 	r.GET("/robots.txt", func(c *gin.Context) {
 		c.Header("Content-Type", "text/plain; charset=utf-8")
-		c.String(http.StatusOK, "# robots.txt — Pechincha\nUser-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /debug/\nDisallow: /404\n")
+		c.String(http.StatusOK, "# robots.txt — Pechincha\nUser-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /debug/\nDisallow: /404\n\nSitemap: https://pechincha.app/sitemap.xml\n")
+	})
+
+	// Endpoint sitemap.xml padrão para indexação de motores de busca
+	r.GET("/sitemap.xml", func(c *gin.Context) {
+		c.Header("Content-Type", "application/xml; charset=utf-8")
+		c.String(http.StatusOK, `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://pechincha.app/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://pechincha.app/purchases</loc><changefreq>daily</changefreq><priority>0.9</priority></url>
+  <url><loc>https://pechincha.app/pantry</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://pechincha.app/shopping-list</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://pechincha.app/household</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://pechincha.app/stores</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
+</urlset>`)
 	})
 
 	api := r.Group("/api/v1")
