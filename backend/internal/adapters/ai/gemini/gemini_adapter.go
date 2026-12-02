@@ -38,6 +38,7 @@ type geminiEmbedContent struct {
 
 type geminiEmbedRequest struct {
 	Content              geminiEmbedContent `json:"content"`
+	TaskType             string             `json:"taskType,omitempty"`
 	OutputDimensionality int                `json:"outputDimensionality"`
 }
 
@@ -155,6 +156,7 @@ func (a *GeminiAdapter) GenerateEmbedding(ctx context.Context, text string) (pgv
 		Content: geminiEmbedContent{
 			Parts: []geminiEmbedPart{{Text: text}},
 		},
+		TaskType:             "SEMANTIC_SIMILARITY",
 		OutputDimensionality: 768,
 	}
 
@@ -219,6 +221,7 @@ Analise a imagem/documento e extraia rigorosamente as informações no formato J
   "items": [
     {
       "raw_description": "Descrição exata do item na nota",
+      "canonical_name": "Nome limpo e legível do produto expandindo abreviações de cupom, sem códigos, quantidades ou peso/volume (ex: Arroz Tio João, Leite Integral Piracanjuba)",
       "quantity": 1.0,
       "package_size": 5.0,
       "package_unit": "kg",
@@ -229,10 +232,11 @@ Analise a imagem/documento e extraia rigorosamente as informações no formato J
 
 Regras:
 1. Para cada item, identifique o tamanho da embalagem e unidade:
-- Se comprou "ARROZ TIO JOAO 5KG", package_size: 5.0, package_unit: "kg", quantity: 1.0.
-- Se comprou "5 pct de ARROZ 1KG", package_size: 1.0, package_unit: "kg", quantity: 5.0.
+- Se comprou "ARROZ TIO JOAO 5KG", package_size: 5.0, package_unit: "kg", quantity: 1.0, canonical_name: "Arroz Tio João".
+- Se comprou "5 pct de ARROZ 1KG", package_size: 1.0, package_unit: "kg", quantity: 5.0, canonical_name: "Arroz".
 - Unidades permitidas para package_unit: "kg", "g", "L", "ml", "un".
-2. Se a data de emissão não estiver legível ou visível na nota, retorne string vazia "".
+2. Em "canonical_name", expanda abreviações típicas de cupom fiscal brasileiro (ex: "ARR" -> "Arroz", "INT" -> "Integral", "DET LIQ" -> "Detergente Líquido", "ACUC" -> "Açúcar") e remova pesos, volumes, códigos numéricos e "UN/PCT/CX".
+3. Se a data de emissão não estiver legível ou visível na nota, retorne string vazia "".
 `, now.Format("02/01/2006"))
 
 	mimeType, err := normalizeReceiptMIME(mimeType)

@@ -57,6 +57,7 @@ type CanonicalProductRepository interface {
 	Create(ctx context.Context, product *domain.CanonicalProduct) error
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.CanonicalProduct, error)
 	FindNearestByEmbedding(ctx context.Context, embedding pgvector.Vector, minSimilarity float32) (*domain.CanonicalProduct, float32, error)
+	FindByNormalizedName(ctx context.Context, normalizedName string) (*domain.CanonicalProduct, error)
 	SearchSemantic(ctx context.Context, vec pgvector.Vector, limit int) ([]domain.CanonicalProduct, error)
 	SearchByName(ctx context.Context, query string) ([]domain.CanonicalProduct, error)
 	ListAll(ctx context.Context) ([]domain.CanonicalProduct, error)
@@ -66,6 +67,7 @@ type CanonicalProductRepository interface {
 type PurchaseRepository interface {
 	CreatePurchase(ctx context.Context, purchase *domain.Purchase) error
 	UpdatePurchase(ctx context.Context, purchase *domain.Purchase) error
+	UpdateDraftMetadata(ctx context.Context, id, userID uuid.UUID, origin domain.PurchaseOrigin) error
 	GetPurchaseByID(ctx context.Context, id uuid.UUID) (*domain.Purchase, error)
 	ListPurchases(ctx context.Context, limit int, offset int) ([]domain.Purchase, error)
 	DeletePurchase(ctx context.Context, id uuid.UUID) error
@@ -104,6 +106,7 @@ type PantryRepository interface {
 // ParsedReceiptItem representa os dados de item brutos extraídos pela LLM ou SEFAZ
 type ParsedReceiptItem struct {
 	RawDescription string  `json:"raw_description"`
+	CanonicalName  string  `json:"canonical_name,omitempty"`
 	Quantity       float64 `json:"quantity"`
 	PackageSize    float64 `json:"package_size"`
 	PackageUnit    string  `json:"package_unit"`
@@ -147,6 +150,7 @@ type PurchaseService interface {
 	ProcessReceiptFile(ctx context.Context, fileBytes []byte, mimeType string) (*domain.Purchase, error)
 	ProcessFiscalKey(ctx context.Context, key string) (*domain.Purchase, error)
 	ProcessAudioPurchase(ctx context.Context, audioBytes []byte, mimeType string) (*domain.Purchase, *domain.ParsedAudioIntent, error)
+	UpdateDraftMetadata(ctx context.Context, purchaseID, userID uuid.UUID, origin domain.PurchaseOrigin) (*domain.Purchase, error)
 	ConfirmPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	UpdatePurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	CreateManualPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)

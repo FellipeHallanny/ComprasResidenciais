@@ -95,8 +95,14 @@
     }
   ]);
 
-  let discountTotal = $state(0);
+  let extraNoteDiscount = $state(0);
+  let isEditingTotalDiscount = $state(false);
+  let totalDiscountDraft = $state('0');
   let isShared = $state(true);
+
+  function roundCurrency(val: number): number {
+    return Math.round((Number(val) || 0) * 100) / 100;
+  }
 
   // Sincroniza estado a partir de initialPurchase (edição ou confirmação de rascunho vindo da lista)
   let lastLoadedPurchaseId = $state<string | null>(null);
@@ -123,7 +129,7 @@
           discount: Number(it.discount) || 0,
         }));
       }
-      discountTotal = Number(current.discount) || 0;
+      extraNoteDiscount = Math.max(0, Number(current.discount) || 0);
     } else if (!current) {
       lastLoadedPurchaseId = null;
     }
@@ -215,12 +221,52 @@
     return totalBaseUnits > 0 ? effectivePrice / totalBaseUnits : effectivePrice;
   }
 
+  const itemsDiscountSum = $derived(
+    roundCurrency(
+      editableItems.reduce((acc, it) => acc + Math.max(0, Number(it.discount) || 0), 0)
+    )
+  );
+
+  const totalDiscountAmount = $derived(
+    roundCurrency(itemsDiscountSum + Math.max(0, Number(extraNoteDiscount) || 0))
+  );
+
+  // Sincroniza o texto exibido no campo "Desconto Total da Nota" sempre que os descontos
+  // dos itens ou o desconto adicional mudarem, sem interromper a digitação ativa
+  $effect(() => {
+    const formatted = String(totalDiscountAmount);
+    if (!isEditingTotalDiscount) {
+      totalDiscountDraft = formatted;
+    }
+  });
+
+  function handleTotalDiscountFocus() {
+    isEditingTotalDiscount = true;
+    totalDiscountDraft = totalDiscountAmount === 0 ? '' : String(totalDiscountAmount);
+  }
+
+  function handleTotalDiscountInput(e: Event) {
+    const val = (e.target as HTMLInputElement).value;
+    totalDiscountDraft = val;
+    const parsed = parseFloat(val.replace(',', '.'));
+    if (!Number.isNaN(parsed) && parsed >= 0) {
+      extraNoteDiscount = roundCurrency(Math.max(0, parsed - itemsDiscountSum));
+    } else {
+      extraNoteDiscount = 0;
+    }
+  }
+
+  function handleTotalDiscountBlur() {
+    isEditingTotalDiscount = false;
+    totalDiscountDraft = String(totalDiscountAmount);
+  }
+
   const reviewTotal = $derived.by(() => {
     const itemsNet = editableItems.reduce((acc, it) => {
-      const effectivePrice = Math.max(0, (Number(it.total_price) || 0) - (Number(it.discount) || 0));
+      const effectivePrice = Math.max(0, (Number(it.total_price) || 0) - Math.max(0, Number(it.discount) || 0));
       return acc + effectivePrice;
     }, 0);
-    return Math.max(0, itemsNet - (Number(discountTotal) || 0));
+    return roundCurrency(Math.max(0, itemsNet - Math.max(0, Number(extraNoteDiscount) || 0)));
   });
 
   // Handle file select
@@ -260,8 +306,9 @@
         purchaseDate = new Date(draft.purchased_at).toISOString().split('T')[0];
       }
       if (draft.items && draft.items.length > 0) {
-        editableItems = draft.items.map(it => ({ ...it }));
+        editableItems = draft.items.map(it => ({ ...it, discount: Number(it.discount) || 0 }));
       }
+      extraNoteDiscount = Math.max(0, Number(draft.discount) || 0);
       step = 'review';
     } catch (err: any) {
       errorMessage = err.message || 'Falha ao processar nota com IA Gemini.';
@@ -289,8 +336,9 @@
       if (draft.user_id) selectedUserId = draft.user_id;
       if (draft.store_id) selectedStoreId = draft.store_id;
       if (draft.items && draft.items.length > 0) {
-        editableItems = draft.items.map(it => ({ ...it }));
+        editableItems = draft.items.map(it => ({ ...it, discount: Number(it.discount) || 0 }));
       }
+      extraNoteDiscount = Math.max(0, Number(draft.discount) || 0);
       step = 'review';
     } catch (err: any) {
       errorMessage = err.message || 'Falha ao consultar chave fiscal no SEFAZ.';
@@ -512,6 +560,14 @@
         finalStoreId = newStore.id;
       }
 
+      const normalizedItems: PurchaseItem[] = editableItems.map(it => ({
+        ...it,
+        quantity: Number(it.quantity) || 1,
+        package_size: Number(it.package_size) || 1,
+        total_price: Number(it.total_price) || 0,
+        discount: Math.max(0, Number(it.discount) || 0),
+      }));
+
       if (initialPurchase?.id) {
         if (initialPurchase.status === 'DRAFT') {
           // Confirmação de Rascunho existente vindo da listagem
@@ -520,9 +576,9 @@
             store_id: finalStoreId || initialPurchase.store_id,
             purchased_at: new Date(purchaseDate).toISOString(),
             total_amount: reviewTotal,
-            discount: discountTotal,
+            discount: extraNoteDiscount,
             is_shared: isShared,
-            items: editableItems,
+            items: normalizedItems,
             fiscal_key: cleanKey || initialPurchase.fiscal_key,
             status: 'CONFIRMED',
           };
@@ -535,9 +591,9 @@
             store_id: finalStoreId || initialPurchase.store_id,
             purchased_at: new Date(purchaseDate).toISOString(),
             total_amount: reviewTotal,
-            discount: discountTotal,
+            discount: extraNoteDiscount,
             is_shared: isShared,
-            items: editableItems,
+            items: normalizedItems,
             fiscal_key: cleanKey || initialPurchase.fiscal_key,
           };
           const updated = await api.updatePurchase(initialPurchase.id, payload);
@@ -550,9 +606,9 @@
           store_id: finalStoreId || draftPurchase.store_id,
           purchased_at: new Date(purchaseDate).toISOString(),
           total_amount: reviewTotal,
-          discount: discountTotal,
+          discount: extraNoteDiscount,
           is_shared: isShared,
-          items: editableItems,
+          items: normalizedItems,
           fiscal_key: cleanKey || draftPurchase.fiscal_key,
         };
         const confirmed = await api.confirmPurchase(draftPurchase.id, payload);
@@ -564,9 +620,9 @@
           store_id: finalStoreId,
           purchased_at: new Date(purchaseDate).toISOString(),
           total_amount: reviewTotal,
-          discount: discountTotal,
+          discount: extraNoteDiscount,
           is_shared: isShared,
-          items: editableItems,
+          items: normalizedItems,
           fiscal_key: cleanKey,
         };
         const created = await api.createManualPurchase(payload);
@@ -587,7 +643,7 @@
     role="dialog"
     aria-modal="true"
     aria-labelledby="purchase-modal-title"
-    class="bg-[#0e131f] border border-[#232d44] rounded-xl w-full max-w-4xl shadow-2xl overflow-hidden my-8"
+    class="bg-[#0e131f] border border-[#232d44] rounded-xl w-full {step === 'review' ? 'max-w-5xl' : 'max-w-4xl'} shadow-2xl overflow-hidden my-8 transition-all"
   >
     <!-- Modal Header -->
     <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
@@ -1114,17 +1170,17 @@
               </button>
             </div>
 
-            <div class="border border-slate-800 rounded-2xl min-h-[300px] max-h-96 overflow-y-auto">
+            <div class="border border-slate-800 rounded-2xl min-h-[300px] max-h-96 overflow-auto">
               <table class="w-full text-left text-xs">
                 <thead class="bg-slate-950 text-slate-400 uppercase font-semibold border-b border-slate-800 sticky top-0 z-20">
                   <tr>
-                    <th class="px-3 py-2.5">Descrição do Item</th>
-                    <th class="px-3 py-2.5 w-16">Qtd</th>
-                    <th class="px-3 py-2.5 w-24">Emb. (Tam)</th>
-                    <th class="px-3 py-2.5 w-20">Unidade</th>
-                    <th class="px-3 py-2.5 w-28 text-right">Preço Total (R$)</th>
-                    <th class="px-3 py-2.5 w-24 text-right">Desconto (R$)</th>
-                    <th class="px-3 py-2.5 w-28 text-right">Preço Normalizado</th>
+                    <th class="px-3 py-2.5 min-w-[210px]">Descrição do Item</th>
+                    <th class="px-2.5 py-2.5 w-24 min-w-[88px] text-right">Qtd</th>
+                    <th class="px-2.5 py-2.5 w-24 min-w-[88px] text-right">Emb. (Tam)</th>
+                    <th class="px-2.5 py-2.5 w-20 min-w-[76px]">Unidade</th>
+                    <th class="px-2.5 py-2.5 w-28 min-w-[104px] text-right">Preço Total (R$)</th>
+                    <th class="px-2.5 py-2.5 w-24 min-w-[96px] text-right">Desconto (R$)</th>
+                    <th class="px-3 py-2.5 w-32 min-w-[112px] text-right whitespace-nowrap">Preço Normalizado</th>
                     <th class="px-2 py-2.5 w-10 text-center"></th>
                   </tr>
                 </thead>
@@ -1197,7 +1253,7 @@
                         {/if}
                       </td>
 
-                      <td class="px-3 py-2">
+                      <td class="px-2.5 py-2">
                         <input
                           type="number"
                           step="any"
@@ -1205,10 +1261,10 @@
                           autocomplete="off"
                           aria-label="Quantidade do item {idx + 1}"
                           bind:value={item.quantity}
-                          class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-100 text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 tabular-nums"
+                          class="w-full min-w-[68px] px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-100 text-xs text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                       </td>
-                      <td class="px-3 py-2">
+                      <td class="px-2.5 py-2">
                         <input
                           type="number"
                           step="any"
@@ -1216,10 +1272,10 @@
                           autocomplete="off"
                           aria-label="Tamanho da embalagem do item {idx + 1}"
                           bind:value={item.package_size}
-                          class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-100 text-xs focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 tabular-nums"
+                          class="w-full min-w-[68px] px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-100 text-xs text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                       </td>
-                      <td class="px-3 py-2">
+                      <td class="px-2.5 py-2">
                         <select
                           bind:value={item.package_unit}
                           aria-label="Unidade do item {idx + 1}"
@@ -1230,7 +1286,7 @@
                           {/each}
                         </select>
                       </td>
-                      <td class="px-3 py-2 text-right">
+                      <td class="px-2.5 py-2 text-right">
                         <input
                           type="number"
                           step="0.01"
@@ -1238,10 +1294,10 @@
                           autocomplete="off"
                           aria-label="Preço total do item {idx + 1}"
                           bind:value={item.total_price}
-                          class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-100 text-xs text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 tabular-nums"
+                          class="w-full min-w-[80px] px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-100 text-xs text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500 tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                       </td>
-                      <td class="px-3 py-2 text-right">
+                      <td class="px-2.5 py-2 text-right">
                         <input
                           type="number"
                           step="0.01"
@@ -1250,10 +1306,10 @@
                           aria-label="Desconto do item {idx + 1}"
                           bind:value={item.discount}
                           placeholder="0,00"
-                          class="w-full px-2 py-1 bg-slate-950 border border-amber-700/40 rounded text-amber-300 text-xs text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 tabular-nums placeholder-slate-600"
+                          class="w-full min-w-[74px] px-2 py-1 bg-slate-950 border border-amber-700/40 rounded text-amber-300 text-xs text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 tabular-nums placeholder-slate-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                       </td>
-                      <td class="px-3 py-2 text-right font-mono font-bold text-emerald-400 tabular-nums">
+                      <td class="px-3 py-2 text-right font-mono font-bold text-emerald-400 tabular-nums whitespace-nowrap">
                         {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(norm)}
                         <span class="text-[10px] text-slate-400 font-normal">/{item.package_unit === 'g' ? 'kg' : (item.package_unit === 'ml' ? 'L' : item.package_unit)}</span>
                       </td>
@@ -1276,21 +1332,36 @@
           </div>
 
           <!-- Desconto Total da Nota -->
-          <div class="flex items-center justify-between px-1 pb-2">
-            <label for="discount-total-input" class="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
-              <span>🏷️</span>
-              Desconto Total da Nota (R$)
-            </label>
-            <div class="flex items-center gap-2">
+          <div class="flex items-center justify-between gap-4 px-1 pb-2">
+            <div>
+              <label for="discount-total-input" class="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
+                <span>🏷️</span>
+                Desconto Total da Nota (R$)
+              </label>
+              {#if itemsDiscountSum > 0}
+                <p class="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                  Itens: {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(itemsDiscountSum)}
+                  {#if extraNoteDiscount > 0}
+                    <span> + Adicional da nota: {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(extraNoteDiscount)}</span>
+                  {:else}
+                    <span class="text-slate-500"> (somado automaticamente; informe um valor maior para desconto adicional)</span>
+                  {/if}
+                </p>
+              {/if}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
               <input
                 id="discount-total-input"
                 type="number"
                 step="0.01"
-                min="0"
+                min={itemsDiscountSum}
                 autocomplete="off"
-                bind:value={discountTotal}
+                value={totalDiscountDraft}
+                onfocus={handleTotalDiscountFocus}
+                oninput={handleTotalDiscountInput}
+                onblur={handleTotalDiscountBlur}
                 placeholder="0,00"
-                class="w-32 px-3 py-1.5 bg-slate-950 border border-amber-700/40 rounded-lg text-amber-300 text-sm text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 tabular-nums placeholder-slate-600"
+                class="w-32 px-3 py-1.5 bg-slate-950 border border-amber-700/40 rounded-lg text-amber-300 text-sm text-right font-mono focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-500 tabular-nums placeholder-slate-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
               />
             </div>
           </div>
@@ -1302,11 +1373,9 @@
               <div class="text-2xl font-black text-white font-mono tracking-tight tabular-nums">
                 {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(reviewTotal)}
               </div>
-              {#if (discountTotal || 0) > 0 || editableItems.some(it => (it.discount || 0) > 0)}
+              {#if totalDiscountAmount > 0}
                 <div class="text-xs text-amber-400 flex items-center gap-1 mt-0.5">
-                  <span>-{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-                    editableItems.reduce((acc, it) => acc + (Number(it.discount) || 0), 0) + (Number(discountTotal) || 0)
-                  )}</span>
+                  <span>-{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalDiscountAmount)}</span>
                   <span class="text-slate-500">em descontos aplicados</span>
                 </div>
               {/if}

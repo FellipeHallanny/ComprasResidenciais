@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1080" />
+  <title>Pechincha — Carrossel LinkedIn</title>
+  <style>
+    @page {
+      size: 1080px 1350px;
+      margin: 0;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    html, body {
+      width: 1080px;
+      background: #070b14;
+      color: #f8fafc;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .slide {
+      width: 1080px;
+      height: 1350px;
+      position: relative;
+      overflow: hidden;
+      padding: 56px 64px 48px 64px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      background-color: #090e1a;
+      background-image:
+        radial-gradient(circle at 85% 12%, rgba(16, 185, 129, 0.14) 0%, rgba(9, 14, 26, 0) 45%),
+        radial-gradient(circle at 12% 88%, rgba(245, 158, 11, 0.08) 0%, rgba(9, 14, 26, 0) 42%),
+        linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .slide:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+
+    /* Top brand bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .brand-name {
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      line-height: 1.1;
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      font-weight: 500;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    .slide-badge {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #34d399;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      padding: 8px 16px;
+      border-radius: 999px;
+    }
+
+    /* Typography */
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #34d399;
+      margin-bottom: 16px;
+    }
+
+    .eyebrow-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 12px #10b981;
+    }
+
+    .eyebrow.amber {
+      color: #fbbf24;
+    }
+    .eyebrow.amber .eyebrow-dot {
+      background: #f59e0b;
+      box-shadow: 0 0 12px #f59e0b;
+    }
+
+    h1 {
+      font-size: 62px;
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+    }
+
+    h2 {
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.14;
+      letter-spacing: -0.025em;
+      color: #ffffff;
+    }
+
+    .accent {
+      color: #34d399;
+    }
+
+    .accent-amber {
+      color: #fbbf24;
+    }
+
+    .lead {
+      font-size: 25px;
+      line-height: 1.48;
+      color: #cbd5e1;
+      font-weight: 400;
+    }
+
+    .subtitle {
+      font-size: 21px;
+      line-height: 1.46;
+      color: #94a3b8;
+      margin-top: 14px;
+    }
+
+    .lead strong, .subtitle strong {
+      color: #f8fafc;
+      font-weight: 700;
+    }
+
+    /* Browser mockup frame */
+    .window-frame {
+      width: 100%;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #0d1322;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(16, 185, 129, 0.12);
+    }
+
+    .window-chrome {
+      height: 36px;
+      background: #131b2e;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .window-dots {
+      display: flex;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .dot.red { background: #ef4444; opacity: 0.85; }
+    .dot.yellow { background: #f59e0b; opacity: 0.85; }
+    .dot.green { background: #10b981; opacity: 0.85; }
+
+    .window-url {
+      font-size: 13px;
+      font-weight: 600;
+      color: #94a3b8;
+      background: rgba(9, 14, 26, 0.7);
+      padding: 4px 18px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    .window-spacer {
+      width: 46px;
+    }
+
+    .window-img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    /* Feature highlight cards below screenshot */
+    .highlights {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    .highlight-card {
+      background: rgba(17, 24, 39, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 16px;
+      padding: 20px 22px;
+    }
+
+    .highlight-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: #34d399;
+      margin-bottom: 6px;
+    }
+
+    .highlight-title.amber {
+      color: #fbbf24;
+    }
+
+    .highlight-desc {
+      font-size: 16px;
+      line-height: 1.42;
+      color: #cbd5e1;
+    }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 18px;
+      border-top: 1px solid rgba(148, 163, 184, 0.14);
+      font-size: 15px;
+      color: #64748b;
+      font-weight: 600;
+    }
+
+    .footer-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .swipe-hint {
+      color: #34d399;
+      font-weight: 700;
+    }
+
+    .page-num {
+      color: #94a3b8;
+      font-variant-numeric: tabular-nums;
+      background: rgba(148, 163, 184, 0.1);
+      padding: 4px 12px;
+      border-radius: 8px;
+    }
+
+    /* Slide 1 specific */
+    .cover-main {
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+      margin-top: 8px;
+    }
+
+    .stack-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .pill {
+      font-size: 15px;
+      font-weight: 700;
+      color: #e2e8f0;
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      padding: 9px 16px;
+      border-radius: 10px;
+    }
+
+    .pill.primary {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: rgba(16, 185, 129, 0.4);
+      color: #6ee7b7;
+    }
+
+    .cover-preview {
+      position: relative;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+    }
+
+    .cover-preview img {
+      display: block;
+      width: 100%;
+      height: 410px;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    /* Slide 2 problem cards */
+    .problem-list {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .problem-card {
+      background: rgba(17, 24, 39, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 20px;
+      padding: 28px 30px;
+      display: grid;
+      grid-template-columns: 72px 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+
+    .problem-num {
+      width: 64px;
+      height: 64px;
+      border-radius: 16px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #34d399;
+      font-size: 26px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .problem-card h3 {
+      font-size: 25px;
+      font-weight: 800;
+      color: #ffffff;
+      margin-bottom: 8px;
+    }
+
+    .problem-card p {
+      font-size: 19px;
+      line-height: 1.48;
+      color: #cbd5e1;
+    }
+
+    .problem-card p strong {
+      color: #6ee7b7;
+    }
+
+    .quote-strip {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.9));
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      border-radius: 18px;
+      padding: 24px 28px;
+      font-size: 21px;
+      line-height: 1.45;
+      color: #e2e8f0;
+      font-weight: 500;
+    }
+
+    .quote-strip strong {
+      color: #34d399;
+    }
+
+    /* Slide 8 Tech Grid */
+    .tech-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .tech-card {
+      background: rgba(17, 24, 39, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 16px;
+      padding: 20px 22px;
+    }
+
+    .tech-tag {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #34d399;
+      margin-bottom: 6px;
+    }
+
+    .tech-card h3 {
+      font-size: 20px;
+      font-weight: 800;
+      color: #ffffff;
+      margin-bottom: 6px;
+    }
+
+    .tech-card p {
+      font-size: 15.5px;
+      line-height: 1.42;
+      color: #cbd5e1;
+    }
+
+    .window-img-compact {
+      display: block;
+      width: 100%;
+      height: 365px;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    /* Slide 9 CTA */
+    .cta-center {
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+
+    .cta-box {
+      background: linear-gradient(145deg, rgba(16, 185, 129, 0.18), rgba(15, 23, 42, 0.96));
+      border: 1.5px solid rgba(16, 185, 129, 0.45);
+      border-radius: 24px;
+      padding: 38px 36px;
+    }
+
+    .cta-question {
+      font-size: 32px;
+      font-weight: 800;
+      line-height: 1.25;
+      color: #ffffff;
+      margin-bottom: 16px;
+    }
+
+    .cta-sub {
+      font-size: 21px;
+      line-height: 1.5;
+      color: #cbd5e1;
+    }
+
+    .channels-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+
+    .channel-item {
+      background: rgba(17, 24, 39, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 16px;
+      padding: 18px 16px;
+      text-align: center;
+    }
+
+    .channel-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: #34d399;
+      margin-bottom: 4px;
+    }
+
+    .channel-sub {
+      font-size: 14px;
+      color: #94a3b8;
+    }
+
+    .author-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(17, 24, 39, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 20px;
+      padding: 24px 28px;
+    }
+
+    .author-left {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .author-avatar {
+      width: 60px;
+      height: 60px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #06281e;
+      font-size: 24px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .author-name {
+      font-size: 22px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+
+    .author-role {
+      font-size: 16px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    .cta-pill {
+      background: #10b981;
+      color: #052e16;
+      font-size: 17px;
+      font-weight: 800;
+      padding: 14px 24px;
+      border-radius: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== SLIDE 1: CAPA ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M44 18V26M40 22H48" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Compras &amp; Economia Real</span>
+        </div>
+      </div>
+      <div class="slide-badge">Projeto de Férias</div>
+    </div>
+
+    <div class="cover-main">
+      <div>
+        <div class="eyebrow"><span class="eyebrow-dot"></span>De uma dor real para um app completo</div>
+        <h1>Depois que casei, ganhei uma dúvida semanal: <span class="accent">isso está barato ou caro?</span></h1>
+        <p class="lead" style="margin-top: 22px;">
+          Aproveitei minhas férias para tirar essa ideia do papel, estudar <strong>Go</strong> e <strong>TypeScript</strong> na prática e construir o <strong>Pechincha</strong>.
+        </p>
+      </div>
+
+      <div class="stack-pills">
+        <span class="pill primary">Go 1.27 (Hexagonal)</span>
+        <span class="pill primary">TypeScript</span>
+        <span class="pill">Svelte 5</span>
+        <span class="pill">React Native / Expo</span>
+        <span class="pill">PostgreSQL + pgvector</span>
+        <span class="pill">Google Gemini IA</span>
+        <span class="pill">Bot Telegram + MCP</span>
+      </div>
+
+      <div class="cover-preview">
+        <div class="window-chrome">
+          <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+          <div class="window-url">pechincha.app/precos</div>
+          <div class="window-spacer"></div>
+        </div>
+        <img src="screenshots/01-comparador-precos.png" alt="Tela do comparador Pechincha" />
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Fellipe Hallanny • Build in Public</span>
+      <div class="footer-right">
+        <span class="swipe-hint">Deslize para ver por dentro →</span>
+        <span class="page-num">01 / 09</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 2: A DOR ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Por que esse app existe</span>
+        </div>
+      </div>
+      <div class="slide-badge">O Problema</div>
+    </div>
+
+    <div>
+      <div class="eyebrow amber"><span class="eyebrow-dot"></span>A dor na prateleira do mercado</div>
+      <h2>Apps financeiros somam o cupom. Mas <span class="accent-amber">não te ajudam na hora da compra.</span></h2>
+      <p class="subtitle">Saber que você gastou R$ 1.200 no mês não responde se o café ou a fralda na sua mão estão num bom preço hoje.</p>
+    </div>
+
+    <div class="problem-list">
+      <div class="problem-card">
+        <div class="problem-num">01</div>
+        <div>
+          <h3>Pegadinha das embalagens</h3>
+          <p>Pacote de 5 kg vs. 1 kg? Pote de 800 g vs. 400 g? O Pechincha normaliza tudo automaticamente para <strong>R$/kg, R$/L ou R$/unidade</strong>.</p>
+        </div>
+      </div>
+
+      <div class="problem-card">
+        <div class="problem-num">02</div>
+        <div>
+          <h3>Descrições bagunçadas de cupom fiscal</h3>
+          <p>Usando embeddings no <strong>PostgreSQL + pgvector</strong>, o app entende que nomes abreviados de cupons diferentes pertencem ao mesmo produto.</p>
+        </div>
+      </div>
+
+      <div class="problem-card">
+        <div class="problem-num">03</div>
+        <div>
+          <h3>Zero paciência para digitar nota por nota</h3>
+          <p>Captura multimodal com <strong>Google Gemini</strong> (foto do cupom, PDF ou áudio de voz), <strong>QR Code NFC-e</strong> e envio direto pelo <strong>Bot do Telegram</strong>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="quote-strip">
+      <strong>A virada de chave:</strong> transformar um problema real da rotina de casa no melhor laboratório possível para aprender Go e TypeScript de ponta a ponta.
+    </div>
+
+    <div class="footer">
+      <span>Pechincha • Compras &amp; Economia Real</span>
+      <div class="footer-right">
+        <span class="swipe-hint">Veja as telas reais →</span>
+        <span class="page-num">02 / 09</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 3: COMPARADOR DE PREÇOS ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Comparativo de Preços por Unidade</span>
+        </div>
+      </div>
+      <div class="slide-badge">Preços &amp; Radar</div>
+    </div>
+
+    <div>
+      <div class="eyebrow"><span class="eyebrow-dot"></span>Funcionalidade 01 • Comparador + Radar do Mês</div>
+      <h2>Preço real por <span class="accent">kg, litro ou unidade</span> — sem ser enganado pela embalagem.</h2>
+      <p class="subtitle">Identifica o <strong>Campeão da Economia</strong>, compara menor/médio/maior valor histórico e mostra em qual semana do mês o item costuma baixar.</p>
+    </div>
+
+    <div class="window-frame">
+      <div class="window-chrome">
+        <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+        <div class="window-url">pechincha.app/precos</div>
+        <div class="window-spacer"></div>
+      </div>
+      <img class="window-img" src="screenshots/01-comparador-precos.png" alt="Comparador de preços e Radar do Mês" />
+    </div>
+
+    <div class="highlights">
+      <div class="highlight-card">
+        <div class="highlight-title">Busca semântica (pgvector)</div>
+        <div class="highlight-desc">Agrupa compras do mesmo item em diferentes mercados e marcas automaticamente via distância de cosseno (HNSW).</div>
+      </div>
+      <div class="highlight-card">
+        <div class="highlight-title amber">Radar das 4 semanas do mês</div>
+        <div class="highlight-desc">Analisa a oscilação de preço por período (dias 1–7, 8–14, 15–21 e 22–31) para indicar a melhor janela de compra.</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Pechincha • Comparador de Preços</span>
+      <div class="footer-right">
+        <span class="swipe-hint">Próximo: Histórico &amp; Captura →</span>
+        <span class="page-num">03 / 09</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 4: HISTÓRICO DE COMPRAS ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Histórico Geral de Compras</span>
+        </div>
+      </div>
+      <div class="slide-badge">Captura &amp; Auditoria</div>
+    </div>
+
+    <div>
+      <div class="eyebrow"><span class="eyebrow-dot"></span>Funcionalidade 02 • Histórico &amp; Captura Multicanal</div>
+      <h2>Cada cupom vira <span class="accent">histórico auditável</span> de itens, mercados e compradores.</h2>
+      <p class="subtitle">Lance notas via <strong>foto, PDF, áudio (Gemini IA)</strong>, <strong>QR Code NFC-e</strong> ou <strong>Bot no Telegram</strong> — tudo cai em rascunho pronto para conferência.</p>
+    </div>
+
+    <div class="window-frame">
+      <div class="window-chrome">
+        <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+        <div class="window-url">pechincha.app/compras</div>
+        <div class="window-spacer"></div>
+      </div>
+      <img class="window-img" src="screenshots/06-historico-compras.png" alt="Histórico Geral de Compras Pechincha" />
+    </div>
+
+    <div class="highlights">
+      <div class="highlight-card">
+        <div class="highlight-title">Extração multimodal com IA</div>
+        <div class="highlight-desc">Basta fotografar o cupom ou mandar um áudio no Telegram: o Gemini extrai itens, pesos, unidades e valores automaticamente.</div>
+      </div>
+      <div class="highlight-card">
+        <div class="highlight-title">Rascunhos, edição e rastreio</div>
+        <div class="highlight-desc">Acompanhe quem comprou, onde comprou e revise cada item com controle de permissão de administrador.</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Pechincha • Histórico de Compras</span>
+      <div class="footer-right">
+        <span class="swipe-hint">Próximo: Despensa →</span>
+        <span class="page-num">04 / 09</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 5: DESPENSA INTELIGENTE ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Despensa Inteligente</span>
+        </div>
+      </div>
+      <div class="slide-badge">Estoque Preditivo</div>
+    </div>
+
+    <div>
+      <div class="eyebrow amber"><span class="eyebrow-dot"></span>Funcionalidade 03 • Despensa Inteligente</div>
+      <h2>Previsão automática de <span class="accent-amber">quando um item está acabando.</span></h2>
+      <p class="subtitle">Com base na frequência e no volume real de compras da casa, o sistema estima a autonomia de cada produto e sinaliza reposições.</p>
+    </div>
+
+    <div class="window-frame">
+      <div class="window-chrome">
+        <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+        <div class="window-url">pechincha.app/despensa</div>
+        <div class="window-spacer"></div>
+      </div>
+      <img class="window-img" src="screenshots/02-despensa-inteligente.png" alt="Despensa Inteligente Pechincha" />
+    </div>
+
+    <div class="highlights">
+      <div class="highlight-card">
+        <div class="highlight-title amber">Ciclo real de consumo</div>
+        <div class="highlight-desc">Aprende a cadência da residência (esgotados, acabando e em estoque) e permite ajuste manual com 1 clique.</div>
+      </div>
+      <div class="highlight-card">
+        <div class="highlight-title">Alertas proativos &amp; reposição</div>
+        <div class="highlight-desc">Envia direto para a lista de compras já mostrando o último mercado e o custo unitário registrado.</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Pechincha • Despensa Inteligente</span>
+      <div class="footer-right">
+        <span class="swipe-hint">Próximo: Lista Otimizada →</span>
+        <span class="page-num">05 / 09</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 6: LISTA DE COMPRAS ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Catálogo &amp; Lista de Compras</span>
+        </div>
+      </div>
+      <div class="slide-badge">Lista Otimizada</div>
+    </div>
+
+    <div>
+      <div class="eyebrow"><span class="eyebrow-dot"></span>Funcionalidade 04 • Lista de Compras Otimizada</div>
+      <h2>A lista já nasce sabendo <span class="accent">onde cada item sai mais barato.</span></h2>
+      <p class="subtitle">Puxa automaticamente o que falta na despensa, organiza os itens por estabelecimento vencedor e dispara a lista formatada por e-mail.</p>
+    </div>
+
+    <div class="window-frame">
+      <div class="window-chrome">
+        <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+        <div class="window-url">pechincha.app/lista</div>
+        <div class="window-spacer"></div>
+      </div>
+      <img class="window-img" src="screenshots/03-lista-compras.png" alt="Lista de Compras Otimizada" />
+    </div>
+
+    <div class="highlights">
+      <div class="highlight-card">
+        <div class="highlight-title">Conexão com a Despensa</div>
+        <div class="highlight-desc">Banner inteligente reúne todos os itens pendentes de reposição para adicionar à lista com um único clique.</div>
+      </div>
+      <div class="highlight-card">
+        <div class="highlight-title">Rota mais econômica</div>
+        <div class="highlight-desc">Cada produto no catálogo já exibe o menor preço histórico normalizado e o mercado ideal para comprar.</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Pechincha • Lista de Compras</span>
+      <div class="footer-right">
+        <span class="swipe-hint">Próximo: Racha &amp; Pix →</span>
+        <span class="page-num">06 / 09</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 7: RACHA & PIX ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Racha da Casa &amp; Conciliação Pix</span>
+        </div>
+      </div>
+      <div class="slide-badge">Rateio &amp; Pix</div>
+    </div>
+
+    <div>
+      <div class="eyebrow"><span class="eyebrow-dot"></span>Funcionalidade 05 • Acerto de Contas da Casa</div>
+      <h2>Sem climão no fim do mês: <span class="accent">rateio justo com QR Code Pix.</span></h2>
+      <p class="subtitle">Mantém um ledger contínuo de quem pagou cada compra, calcula a cota justa (inclusive proporcional por peso) e simplifica os acertos.</p>
+    </div>
+
+    <div class="window-frame">
+      <div class="window-chrome">
+        <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+        <div class="window-url">pechincha.app/racha</div>
+        <div class="window-spacer"></div>
+      </div>
+      <img class="window-img" src="screenshots/04-racha-pix.png" alt="Racha da Casa e Conciliação Pix" />
+    </div>
+
+    <div class="highlights">
+      <div class="highlight-card">
+        <div class="highlight-title">Divisão ponderada configurável</div>
+        <div class="highlight-desc">Suporta rateio igualitário (50/50) ou proporcional por peso de cada morador da residência.</div>
+      </div>
+      <div class="highlight-card">
+        <div class="highlight-title">Geração nativa de Pix BR Code</div>
+        <div class="highlight-desc">Sugere a menor quantidade de transferências para zerar os saldos e gera o QR Code / Copia e Cola na hora.</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Pechincha • Racha &amp; Conciliação Pix</span>
+      <div class="footer-right">
+        <span class="swipe-hint">Próximo: Arquitetura &amp; Stack →</span>
+        <span class="page-num">07 / 09</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 8: ENGENHARIA & STACK ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Arquitetura &amp; Stack Tecnológica</span>
+        </div>
+      </div>
+      <div class="slide-badge">Por baixo do capô</div>
+    </div>
+
+    <div>
+      <div class="eyebrow"><span class="eyebrow-dot"></span>Engenharia • Go + TypeScript na prática</div>
+      <h2>O laboratório técnico <span class="accent">por trás da aplicação.</span></h2>
+      <p class="subtitle">Arquitetura pensada para crescer com múltiplos canais de entrada, busca vetorial e observabilidade de produção.</p>
+    </div>
+
+    <div class="tech-grid">
+      <div class="tech-card">
+        <div class="tech-tag">Backend • Go 1.27</div>
+        <h3>Arquitetura Hexagonal</h3>
+        <p>Ports &amp; Adapters com Gin, <code>pgx/v5</code>, Swagger/OpenAPI, JWT e consultas automáticas em <strong>OpenCNPJ</strong> e <strong>ViaCEP</strong>.</p>
+      </div>
+      <div class="tech-card">
+        <div class="tech-tag">Frontend &amp; Mobile • TypeScript</div>
+        <h3>Web + App Mobile</h3>
+        <p>Interface Web em <strong>Svelte 5 (Runes)</strong> + Tailwind v4 + Leaflet e App Mobile em <strong>React Native + Expo</strong> com câmera e áudio.</p>
+      </div>
+      <div class="tech-card">
+        <div class="tech-tag">IA, Vetores &amp; Agentes</div>
+        <h3>Gemini + pgvector + MCP</h3>
+        <p>Extração multimodal (foto, PDF e voz), embeddings no <strong>PostgreSQL pgvector (HNSW)</strong>, Bot no Telegram e servidor <strong>MCP</strong>.</p>
+      </div>
+      <div class="tech-card">
+        <div class="tech-tag">Observabilidade Completa</div>
+        <h3>Traces, Métricas &amp; Profiling</h3>
+        <p><strong>OpenTelemetry</strong> (Jaeger), métricas <strong>Prometheus</strong>, dashboards no <strong>Grafana</strong>, logs <code>slog</code> e profiling <code>pprof</code>.</p>
+      </div>
+    </div>
+
+    <div class="window-frame">
+      <div class="window-chrome">
+        <div class="window-dots"><span class="dot red"></span><span class="dot yellow"></span><span class="dot green"></span></div>
+        <div class="window-url">pechincha.app/lojas • OpenCNPJ + ViaCEP + Mapa</div>
+        <div class="window-spacer"></div>
+      </div>
+      <img class="window-img-compact" src="screenshots/05-estabelecimentos.png" alt="Estabelecimentos com OpenCNPJ e ViaCEP" />
+    </div>
+
+    <div class="footer">
+      <span>Pechincha • Go + TypeScript + Observabilidade</span>
+      <div class="footer-right">
+        <span class="swipe-hint">Conclusão →</span>
+        <span class="page-num">08 / 09</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SLIDE 9: FECHAMENTO & CTA ==================== -->
+  <section class="slide">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="30" height="30" fill="none">
+            <rect x="10" y="18" width="44" height="38" rx="10" fill="#10b981"/>
+            <path d="M22 20V14C22 8.477 26.477 4 32 4C37.523 4 42 8.477 42 14V20" stroke="#a7f3d0" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="44" cy="22" r="7" fill="#f59e0b" stroke="#090e1a" stroke-width="2"/>
+            <path d="M22 36C26 42 38 42 42 36" stroke="#064e3b" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Pechincha</span>
+          <span class="brand-sub">Resumo &amp; Próximos Passos</span>
+        </div>
+      </div>
+      <div class="slide-badge">Lição das Férias</div>
+    </div>
+
+    <div class="cta-center">
+      <div>
+        <div class="eyebrow"><span class="eyebrow-dot"></span>O maior aprendizado</div>
+        <h1>Resolver uma dor real <span class="accent">acelera qualquer stack.</span></h1>
+        <p class="lead" style="margin-top: 22px;">
+          Em vez de ficar só em tutoriais, construir o <strong>Pechincha</strong> durante as férias me fez mergulhar de verdade em <strong>Go</strong> e <strong>TypeScript</strong> — enfrentando problemas reais de arquitetura, IA, dados e produto.
+        </p>
+      </div>
+
+      <div class="channels-grid">
+        <div class="channel-item">
+          <div class="channel-title">Web App</div>
+          <div class="channel-sub">Svelte 5 + TS</div>
+        </div>
+        <div class="channel-item">
+          <div class="channel-title">Mobile</div>
+          <div class="channel-sub">React Native</div>
+        </div>
+        <div class="channel-item">
+          <div class="channel-title">Telegram</div>
+          <div class="channel-sub">Foto, PDF e Voz</div>
+        </div>
+        <div class="channel-item">
+          <div class="channel-title">MCP</div>
+          <div class="channel-sub">Agentes de IA</div>
+        </div>
+      </div>
+
+      <div class="cta-box">
+        <div class="cta-question">E você, também já ficou travado na prateleira tentando lembrar o preço da última compra?</div>
+        <div class="cta-sub">Comenta aqui o que achou do projeto, qual funcionalidade você adicionaria ou se quiser trocar uma ideia sobre <strong>Go</strong>, <strong>TypeScript</strong>, <strong>pgvector</strong> e <strong>MCP</strong>!</div>
+      </div>
+
+      <div class="author-card">
+        <div class="author-left">
+          <div class="author-avatar">FH</div>
+          <div>
+            <div class="author-name">Fellipe Hallanny</div>
+            <div class="author-role">Criador do Pechincha • Go &amp; TypeScript</div>
+          </div>
+        </div>
+        <div class="cta-pill">Curta • Comente • Salve</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Pechincha • Compras Inteligentes &amp; Economia Doméstica</span>
+      <div class="footer-right">
+        <span class="page-num">09 / 09</span>
+      </div>
+    </div>
+  </section>
+
+</body>
+</html>

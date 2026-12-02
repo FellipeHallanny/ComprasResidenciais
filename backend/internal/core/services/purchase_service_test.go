@@ -2,6 +2,8 @@ package services_test
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,12 +12,20 @@ import (
 	"ComprasResidenciais/internal/core/services"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/pgvector/pgvector-go"
 )
 
 type mockPurchaseRepo struct {
 	ports.PurchaseRepository
 	purchase *domain.Purchase
+}
+
+func (m *mockPurchaseRepo) CreatePurchase(ctx context.Context, p *domain.Purchase) error {
+	cp := *p
+	cp.Items = append([]domain.PurchaseItem(nil), p.Items...)
+	m.purchase = &cp
+	return nil
 }
 
 func (m *mockPurchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*domain.Purchase, error) {
@@ -27,6 +37,19 @@ func (m *mockPurchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*
 
 func (m *mockPurchaseRepo) UpdatePurchase(ctx context.Context, p *domain.Purchase) error {
 	m.purchase = p
+	return nil
+}
+
+func (m *mockPurchaseRepo) UpdateDraftMetadata(ctx context.Context, id, userID uuid.UUID, origin domain.PurchaseOrigin) error {
+	if m.purchase == nil || m.purchase.ID != id || m.purchase.Status != domain.PurchaseStatusDraft {
+		return pgx.ErrNoRows
+	}
+	if userID != uuid.Nil {
+		m.purchase.UserID = userID
+	}
+	if origin != "" {
+		m.purchase.Origin = origin
+	}
 	return nil
 }
 
@@ -85,20 +108,81 @@ func (m *mockStoreRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.Stor
 	return nil, domain.ErrStoreNotFound
 }
 
+func (m *mockStoreRepo) FindOrCreateByName(ctx context.Context, name, cnpj string) (*domain.Store, error) {
+	if m.store != nil {
+		return m.store, nil
+	}
+	return &domain.Store{ID: uuid.New(), Name: name, CNPJ: cnpj}, nil
+}
+
 type mockProductRepo struct {
 	ports.CanonicalProductRepository
+	mu              sync.Mutex
+	byNormName      map[string]*domain.CanonicalProduct
+	nearestProduct  *domain.CanonicalProduct
+	nearestSim      float32
+	nearestErr      error
+	createdProducts []*domain.CanonicalProduct
 }
 
 func (m *mockProductRepo) FindNearestByEmbedding(ctx context.Context, embedding pgvector.Vector, minSimilarity float32) (*domain.CanonicalProduct, float32, error) {
-	return nil, 0, nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.nearestErr != nil {
+		return nil, 0, m.nearestErr
+	}
+	if m.nearestProduct != nil && m.nearestSim >= minSimilarity {
+		return m.nearestProduct, m.nearestSim, nil
+	}
+	return nil, m.nearestSim, pgx.ErrNoRows
+}
+
+func (m *mockProductRepo) FindByNormalizedName(ctx context.Context, normalizedName string) (*domain.CanonicalProduct, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.byNormName != nil {
+		if p, ok := m.byNormName[normalizedName]; ok {
+			return p, nil
+		}
+	}
+	return nil, pgx.ErrNoRows
 }
 
 func (m *mockProductRepo) Create(ctx context.Context, product *domain.CanonicalProduct) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.createdProducts = append(m.createdProducts, product)
+	if m.byNormName == nil {
+		m.byNormName = make(map[string]*domain.CanonicalProduct)
+	}
+	// Simula persistência imediata para validar deduplicação em chamadas concorrentes
+	m.nearestProduct = product
+	m.nearestSim = 1.0
 	return nil
 }
 
 func (m *mockProductRepo) SearchByName(ctx context.Context, query string) ([]domain.CanonicalProduct, error) {
 	return nil, nil
+}
+
+type mockReceiptParser struct {
+	parsed *ports.ParsedReceipt
+}
+
+func (m *mockReceiptParser) ParseReceipt(ctx context.Context, fileBytes []byte, mimeType string) (*ports.ParsedReceipt, error) {
+	return m.parsed, nil
+}
+
+type mockEmbedder struct {
+	vec pgvector.Vector
+	err error
+}
+
+func (m *mockEmbedder) GenerateEmbedding(ctx context.Context, text string) (pgvector.Vector, error) {
+	if m.err != nil {
+		return pgvector.Vector{}, m.err
+	}
+	return m.vec, nil
 }
 
 func TestPurchaseService_UpdatePurchase_RecalculatesTotalAndNormalizes(t *testing.T) {
@@ -256,5 +340,246 @@ func TestPurchaseService_DeletePurchaseItem(t *testing.T) {
 	}
 	if updated.TotalAmount != 25.00 {
 		t.Errorf("TotalAmount recalculado incorreto. Esperado: 25.00, Obtido: %.2f", updated.TotalAmount)
+	}
+}
+
+func TestPurchaseService_ProcessReceiptFile_DraftReadOnlyAndSemanticMatching(t *testing.T) {
+	ctx := context.Background()
+	existingRiceID := uuid.New()
+	existingMilkID := uuid.New()
+
+	pRepo := &mockPurchaseRepo{}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: uuid.New(), Name: "Mercado Teste"}}
+	uRepo := &mockUserRepo{user: &domain.User{ID: uuid.New(), Name: "Morador"}}
+	prodRepo := &mockProductRepo{
+		byNormName: map[string]*domain.CanonicalProduct{
+			"arroz tio joao": {ID: existingRiceID, Name: "Arroz Tio João", BaseUnit: "kg"},
+		},
+		nearestProduct: &domain.CanonicalProduct{ID: existingMilkID, Name: "Leite Integral", BaseUnit: "L"},
+		nearestSim:     0.58, // Exatamente no threshold calibrado (0.55–0.60)
+	}
+	parser := &mockReceiptParser{
+		parsed: &ports.ParsedReceipt{
+			StoreName:   "Mercado Teste",
+			PurchasedAt: time.Now(),
+			Items: []ports.ParsedReceiptItem{
+				{
+					RawDescription: "ARR TIO JOAO TIPO 1 5KG",
+					CanonicalName:  "Arroz Tio João",
+					Quantity:       1,
+					PackageSize:    5,
+					PackageUnit:    "kg",
+					TotalPrice:     29.90,
+				},
+				{
+					RawDescription: "LEITE INT PIRAC 1L",
+					CanonicalName:  "Leite Integral Piracanjuba",
+					Quantity:       2,
+					PackageSize:    1,
+					PackageUnit:    "L",
+					TotalPrice:     11.00,
+				},
+			},
+		},
+	}
+	embedder := &mockEmbedder{vec: pgvector.NewVector([]float32{0.1, 0.2, 0.3})}
+
+	svc := services.NewPurchaseService(pRepo, prodRepo, sRepo, uRepo, parser, nil, embedder)
+	draft, err := svc.ProcessReceiptFile(ctx, []byte("fake-jpg"), "image/jpeg")
+	if err != nil {
+		t.Fatalf("ProcessReceiptFile falhou: %v", err)
+	}
+
+	if draft.Status != domain.PurchaseStatusDraft {
+		t.Fatalf("esperava status DRAFT, obteve %s", draft.Status)
+	}
+	if !draft.IsShared {
+		t.Fatalf("esperava IsShared=true por padrão no rascunho")
+	}
+	if len(prodRepo.createdProducts) != 0 {
+		t.Fatalf("rascunho não deveria criar novos produtos canônicos, criou %d", len(prodRepo.createdProducts))
+	}
+	if draft.Items[0].CanonicalProductID == nil || *draft.Items[0].CanonicalProductID != existingRiceID {
+		t.Errorf("item 0 deveria ter feito match via nome normalizado com %s, obteve %v", existingRiceID, draft.Items[0].CanonicalProductID)
+	}
+	if draft.Items[1].CanonicalProductID == nil || *draft.Items[1].CanonicalProductID != existingMilkID {
+		t.Errorf("item 1 deveria ter feito match semântico com threshold 0.58 (%s), obteve %v", existingMilkID, draft.Items[1].CanonicalProductID)
+	}
+}
+
+func TestPurchaseService_ProcessReceiptFile_DoesNotCreateNewProductInDraft(t *testing.T) {
+	ctx := context.Background()
+
+	pRepo := &mockPurchaseRepo{}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: uuid.New(), Name: "Mercado Teste"}}
+	prodRepo := &mockProductRepo{
+		nearestSim: 0.40, // Abaixo de 0.58
+	}
+	parser := &mockReceiptParser{
+		parsed: &ports.ParsedReceipt{
+			StoreName:   "Mercado Teste",
+			PurchasedAt: time.Now(),
+			Items: []ports.ParsedReceiptItem{
+				{
+					RawDescription: "PALMITO PUPUNHA 300G",
+					Quantity:       1,
+					PackageSize:    300,
+					PackageUnit:    "g",
+					TotalPrice:     18.50,
+				},
+			},
+		},
+	}
+	embedder := &mockEmbedder{vec: pgvector.NewVector([]float32{0.5, 0.5})}
+
+	svc := services.NewPurchaseService(pRepo, prodRepo, sRepo, nil, parser, nil, embedder)
+	draft, err := svc.ProcessReceiptFile(ctx, []byte("fake-jpg"), "image/jpeg")
+	if err != nil {
+		t.Fatalf("ProcessReceiptFile falhou: %v", err)
+	}
+
+	if len(prodRepo.createdProducts) != 0 {
+		t.Fatalf("rascunho não pode criar produtos canônicos novos; criou %d", len(prodRepo.createdProducts))
+	}
+	if draft.Items[0].CanonicalProductID != nil {
+		t.Fatalf("item sem match em rascunho deveria manter CanonicalProductID=nil, obteve %v", draft.Items[0].CanonicalProductID)
+	}
+}
+
+func TestPurchaseService_ConfirmPurchase_DoesNotCreateDuplicateOnPgvectorError(t *testing.T) {
+	ctx := context.Background()
+	userID := uuid.New()
+	storeID := uuid.New()
+	purchaseID := uuid.New()
+
+	draft := &domain.Purchase{
+		ID:          purchaseID,
+		StoreID:     storeID,
+		Status:      domain.PurchaseStatusDraft,
+		Origin:      domain.PurchaseOriginTelegram,
+		PurchasedAt: time.Now(),
+		IsShared:    true,
+		Items: []domain.PurchaseItem{
+			{
+				ID:             uuid.New(),
+				PurchaseID:     purchaseID,
+				RawDescription: "CAFE PILAO 500G",
+				Quantity:       1,
+				PackageSize:    500,
+				PackageUnit:    "g",
+				TotalPrice:     22.00,
+			},
+		},
+	}
+
+	pRepo := &mockPurchaseRepo{purchase: draft}
+	uRepo := &mockUserRepo{user: &domain.User{ID: userID, Name: "Morador"}}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: storeID, Name: "Mercado"}}
+	prodRepo := &mockProductRepo{
+		nearestErr: errors.New("pgvector codec scan error"),
+	}
+	embedder := &mockEmbedder{vec: pgvector.NewVector([]float32{0.1, 0.2})}
+
+	svc := services.NewPurchaseService(pRepo, prodRepo, sRepo, uRepo, nil, nil, embedder)
+
+	draft.UserID = userID
+	confirmed, err := svc.ConfirmPurchase(ctx, draft)
+	if err != nil {
+		t.Fatalf("ConfirmPurchase falhou: %v", err)
+	}
+	if confirmed.Status != domain.PurchaseStatusConfirmed {
+		t.Errorf("esperava status CONFIRMED, obteve %s", confirmed.Status)
+	}
+	if len(prodRepo.createdProducts) != 0 {
+		t.Fatalf("erro real no pgvector não deve disparar criação silenciosa de produto duplicado; criou %d", len(prodRepo.createdProducts))
+	}
+}
+
+func TestPurchaseService_UpdateDraftMetadata(t *testing.T) {
+	ctx := context.Background()
+	userID := uuid.New()
+	purchaseID := uuid.New()
+
+	draft := &domain.Purchase{
+		ID:     purchaseID,
+		Status: domain.PurchaseStatusDraft,
+		Origin: domain.PurchaseOriginLLM,
+	}
+
+	pRepo := &mockPurchaseRepo{purchase: draft}
+	uRepo := &mockUserRepo{user: &domain.User{ID: userID, Name: "Fellipe"}}
+	svc := services.NewPurchaseService(pRepo, nil, nil, uRepo, nil, nil, nil)
+
+	updated, err := svc.UpdateDraftMetadata(ctx, purchaseID, userID, domain.PurchaseOriginTelegram)
+	if err != nil {
+		t.Fatalf("UpdateDraftMetadata falhou: %v", err)
+	}
+	if updated.UserID != userID {
+		t.Errorf("esperava UserID %s, obteve %s", userID, updated.UserID)
+	}
+	if updated.Origin != domain.PurchaseOriginTelegram {
+		t.Errorf("esperava Origin TELEGRAM, obteve %s", updated.Origin)
+	}
+	if updated.Status != domain.PurchaseStatusDraft {
+		t.Errorf("esperava Status DRAFT preservado, obteve %s", updated.Status)
+	}
+}
+
+func TestPurchaseService_ConfirmPurchase_SerializesConcurrentCreateWithoutDuplicates(t *testing.T) {
+	ctx := context.Background()
+	userID := uuid.New()
+	storeID := uuid.New()
+	purchaseID := uuid.New()
+
+	draft := &domain.Purchase{
+		ID:          purchaseID,
+		StoreID:     storeID,
+		Status:      domain.PurchaseStatusDraft,
+		Origin:      domain.PurchaseOriginTelegram,
+		PurchasedAt: time.Now(),
+		IsShared:    true,
+		Items: []domain.PurchaseItem{
+			{
+				ID:             uuid.New(),
+				PurchaseID:     purchaseID,
+				RawDescription: "ARROZ TIO JOAO 5KG",
+				Quantity:       1,
+				PackageSize:    5,
+				PackageUnit:    "kg",
+				TotalPrice:     28.00,
+			},
+			{
+				ID:             uuid.New(),
+				PurchaseID:     purchaseID,
+				RawDescription: "ARROZ TIO JOAO PARBOILIZADO 1KG",
+				Quantity:       1,
+				PackageSize:    1,
+				PackageUnit:    "kg",
+				TotalPrice:     7.50,
+			},
+		},
+	}
+
+	pRepo := &mockPurchaseRepo{purchase: draft}
+	uRepo := &mockUserRepo{user: &domain.User{ID: userID, Name: "Morador"}}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: storeID, Name: "Mercado"}}
+	prodRepo := &mockProductRepo{}
+	embedder := &mockEmbedder{vec: pgvector.NewVector([]float32{0.8, 0.6})}
+
+	svc := services.NewPurchaseService(pRepo, prodRepo, sRepo, uRepo, nil, nil, embedder)
+	draft.UserID = userID
+	confirmed, err := svc.ConfirmPurchase(ctx, draft)
+	if err != nil {
+		t.Fatalf("ConfirmPurchase falhou: %v", err)
+	}
+
+	if len(prodRepo.createdProducts) != 1 {
+		t.Fatalf("esperava exatamente 1 produto canônico criado para itens semanticamente iguais na mesma nota, obteve %d", len(prodRepo.createdProducts))
+	}
+	if confirmed.Items[0].CanonicalProductID == nil || confirmed.Items[1].CanonicalProductID == nil {
+		t.Fatalf("ambos os itens deveriam estar vinculados a um produto canônico")
+	}
+	if *confirmed.Items[0].CanonicalProductID != *confirmed.Items[1].CanonicalProductID {
+		t.Errorf("esperava ambos os itens vinculados ao mesmo produto canônico (%s vs %s)", *confirmed.Items[0].CanonicalProductID, *confirmed.Items[1].CanonicalProductID)
 	}
 }

@@ -364,6 +364,20 @@ func (b *BotHandler) handleSettlement(ctx context.Context, chatID int64) {
 	b.replyMarkdown(chatID, sb.String())
 }
 
+func (b *BotHandler) attachTelegramDraftMetadata(ctx context.Context, purchase *domain.Purchase, userID uuid.UUID) *domain.Purchase {
+	if purchase == nil {
+		return nil
+	}
+	purchase.UserID = userID
+	purchase.Origin = domain.PurchaseOriginTelegram
+	updated, err := b.purchaseService.UpdateDraftMetadata(ctx, purchase.ID, userID, domain.PurchaseOriginTelegram)
+	if err != nil {
+		log.Printf("[Telegram Bot] Aviso: falha ao persistir user_id/origin no rascunho %s: %v", purchase.ID, err)
+		return purchase
+	}
+	return updated
+}
+
 func (b *BotHandler) handlePhoto(ctx context.Context, chatID int64, user *domain.User, photos []tgbotapi.PhotoSize) {
 	b.reply(chatID, "⏳ Processando imagem da nota fiscal com Inteligência Artificial...")
 
@@ -382,7 +396,7 @@ func (b *BotHandler) handlePhoto(ctx context.Context, chatID int64, user *domain
 		return
 	}
 
-	purchase.UserID = user.ID
+	purchase = b.attachTelegramDraftMetadata(ctx, purchase, user.ID)
 	b.sendPurchasePreview(chatID, purchase)
 }
 
@@ -409,7 +423,7 @@ func (b *BotHandler) handleDocument(ctx context.Context, chatID int64, user *dom
 		return
 	}
 
-	purchase.UserID = user.ID
+	purchase = b.attachTelegramDraftMetadata(ctx, purchase, user.ID)
 	b.sendPurchasePreview(chatID, purchase)
 }
 
@@ -442,7 +456,7 @@ func (b *BotHandler) handleVoice(ctx context.Context, chatID int64, user *domain
 			return
 		}
 
-		purchase.UserID = user.ID
+		purchase = b.attachTelegramDraftMetadata(ctx, purchase, user.ID)
 		msg := fmt.Sprintf("📝 **Áudio Interpretado:**\n_\"%s\"_\n\n", intent.Transcript)
 		b.replyMarkdown(chatID, msg)
 		b.sendPurchasePreview(chatID, purchase)
@@ -471,26 +485,27 @@ func (b *BotHandler) handleFiscalKey(ctx context.Context, chatID int64, user *do
 		return
 	}
 
-	purchase.UserID = user.ID
-	confirmed, err := b.purchaseService.ConfirmPurchase(ctx, purchase)
-	if err != nil {
-		log.Printf("[Telegram Bot] Erro ao confirmar compra fiscal: %v", err)
-		b.reply(chatID, fmt.Sprintf("❌ Erro ao confirmar compra: %v", err))
-		return
-	}
-
-	b.reply(chatID, fmt.Sprintf("🎉 Compra salva com sucesso!\nValor total: R$ %.2f", confirmed.TotalAmount))
+	purchase = b.attachTelegramDraftMetadata(ctx, purchase, user.ID)
+	b.sendPurchasePreview(chatID, purchase)
 }
 
 func (b *BotHandler) sendPurchasePreview(chatID int64, purchase *domain.Purchase) {
 	b.pendingDrafts.Store(chatID, purchase)
 
-	var sb strings.Builder
-	sb.WriteString("🧾 **Nota Fiscal Identificada**\n\n")
-	sb.WriteString(fmt.Sprintf("📅 Data: **%s**\n", purchase.PurchasedAt.Format("02/01/2006 15:04")))
-	sb.WriteString(fmt.Sprintf("💰 Total: **R$ %.2f**\n\n", purchase.TotalAmount))
+	matchedCount := 0
+	for _, it := range purchase.Items {
+		if it.CanonicalProductID != nil {
+			matchedCount++
+		}
+	}
 
-	sb.WriteString(fmt.Sprintf("📦 **Itens (%d):**\n", len(purchase.Items)))
+	var sb strings.Builder
+	sb.WriteString("🧾 *Nota Fiscal Identificada (Rascunho)*\n\n")
+	sb.WriteString(fmt.Sprintf("📅 Data: *%s*\n", purchase.PurchasedAt.Format("02/01/2006 15:04")))
+	sb.WriteString(fmt.Sprintf("💰 Total: *R$ %.2f*\n", purchase.TotalAmount))
+	sb.WriteString(fmt.Sprintf("🔎 Catálogo: *%d* vinculado(s) | *%d* novo(s)\n\n", matchedCount, len(purchase.Items)-matchedCount))
+
+	sb.WriteString(fmt.Sprintf("📦 *Itens (%d):*\n", len(purchase.Items)))
 	limit := 5
 	if len(purchase.Items) < limit {
 		limit = len(purchase.Items)
@@ -501,17 +516,26 @@ func (b *BotHandler) sendPurchasePreview(chatID int64, purchase *domain.Purchase
 		if unit == "" {
 			unit = "un"
 		}
-		sb.WriteString(fmt.Sprintf("• %s (x%.1f %s) - R$ %.2f\n", it.RawDescription, it.Quantity, unit, it.TotalPrice))
+		badge := "🆕"
+		if it.CanonicalProductID != nil {
+			badge = "🔗"
+		}
+		sb.WriteString(fmt.Sprintf("%s %s (x%.1f %s) - R$ %.2f\n", badge, it.RawDescription, it.Quantity, unit, it.TotalPrice))
 	}
 	if len(purchase.Items) > limit {
 		sb.WriteString(fmt.Sprintf("... e mais %d item(ns).\n", len(purchase.Items)-limit))
 	}
 
-	confirmBtn := tgbotapi.NewInlineKeyboardButtonData("✅ Confirmar Compra", "confirm_purchase")
-	viewAllBtn := tgbotapi.NewInlineKeyboardButtonData("🔍 Ver Todos", "view_items")
-	cancelBtn := tgbotapi.NewInlineKeyboardButtonData("❌ Cancelar", "cancel_purchase")
+	sb.WriteString("\n_A nota foi salva como rascunho. Escolha se deseja revisar no site ou confirmar agora:_")
+
+	idStr := purchase.ID.String()
+	saveDraftBtn := tgbotapi.NewInlineKeyboardButtonData("📝 Salvar em Rascunho (revisar no site)", "draft:save:"+idStr)
+	confirmBtn := tgbotapi.NewInlineKeyboardButtonData("✅ Confirmar Agora", "draft:confirm:"+idStr)
+	viewAllBtn := tgbotapi.NewInlineKeyboardButtonData("🔍 Ver Todos", "draft:view:"+idStr)
+	cancelBtn := tgbotapi.NewInlineKeyboardButtonData("❌ Cancelar", "draft:cancel:"+idStr)
 
 	keyboard := tgbotapi.NewInlineKeyboardMarkup(
+		tgbotapi.NewInlineKeyboardRow(saveDraftBtn),
 		tgbotapi.NewInlineKeyboardRow(confirmBtn),
 		tgbotapi.NewInlineKeyboardRow(viewAllBtn, cancelBtn),
 	)
@@ -536,6 +560,13 @@ func (b *BotHandler) handleCallbackQuery(ctx context.Context, query *tgbotapi.Ca
 		return
 	}
 
+	// Tratamento de callbacks persistentes de rascunho (draft:<action>:<purchaseID>)
+	if strings.HasPrefix(data, "draft:") {
+		b.handleDraftCallback(ctx, query)
+		return
+	}
+
+	// Fallback legado para mensagens antigas em memória
 	val, ok := b.pendingDrafts.Load(chatID)
 	if !ok || val == nil {
 		b.reply(chatID, "⚠️ Não há nenhuma compra pendente de confirmação no momento.")
@@ -545,44 +576,124 @@ func (b *BotHandler) handleCallbackQuery(ctx context.Context, query *tgbotapi.Ca
 
 	switch data {
 	case "confirm_purchase":
-		user, err := b.userService.FindByTelegramChatID(ctx, chatID)
-		if err != nil || user == nil {
-			b.reply(chatID, "❌ Usuário não autenticado.")
-			return
-		}
-
-		draft.UserID = user.ID
-		confirmed, err := b.purchaseService.ConfirmPurchase(ctx, draft)
-		if err != nil {
-			log.Printf("[Telegram Bot] Falha ao confirmar compra: %v", err)
-			b.reply(chatID, fmt.Sprintf("❌ Erro ao salvar compra no sistema: %v", err))
-			return
-		}
-
-		b.pendingDrafts.Delete(chatID)
-
-		editMsg := tgbotapi.NewEditMessageReplyMarkup(chatID, query.Message.MessageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
-		_, _ = b.bot.Send(editMsg)
-
-		b.reply(chatID, fmt.Sprintf("🎉 Compra salva com sucesso! (Total R$ %.2f)", confirmed.TotalAmount))
+		b.confirmDraftAction(ctx, chatID, query.Message.MessageID, draft.ID)
 
 	case "view_items":
-		var sb strings.Builder
-		sb.WriteString("📋 **Lista Completa de Itens:**\n\n")
-		for i, it := range draft.Items {
-			unit := it.PackageUnit
-			if unit == "" {
-				unit = "un"
-			}
-			sb.WriteString(fmt.Sprintf("%d. %s\n   Qtd: %.1f %s | R$ %.2f\n", i+1, it.RawDescription, it.Quantity, unit, it.TotalPrice))
-		}
-		b.replyMarkdown(chatID, sb.String())
+		b.sendAllDraftItems(chatID, draft)
 
 	case "cancel_purchase":
-		b.pendingDrafts.Delete(chatID)
-		editMsg := tgbotapi.NewEditMessageText(chatID, query.Message.MessageID, "❌ Compra cancelada e descartada.")
-		_, _ = b.bot.Send(editMsg)
+		b.cancelDraftAction(ctx, chatID, query.Message.MessageID, draft.ID)
 	}
+}
+
+func (b *BotHandler) handleDraftCallback(ctx context.Context, query *tgbotapi.CallbackQuery) {
+	chatID := query.Message.Chat.ID
+	parts := strings.SplitN(query.Data, ":", 3)
+	if len(parts) < 3 {
+		b.reply(chatID, "⚠️ Ação de rascunho inválida.")
+		return
+	}
+
+	action := parts[1]
+	purchaseID, err := uuid.Parse(parts[2])
+	if err != nil {
+		b.reply(chatID, "⚠️ Identificador de compra inválido.")
+		return
+	}
+
+	switch action {
+	case "save":
+		draft, err := b.purchaseService.GetPurchase(ctx, purchaseID)
+		if err != nil || draft == nil {
+			b.reply(chatID, "⚠️ Este rascunho não foi encontrado ou já foi removido.")
+			return
+		}
+		if draft.Status == domain.PurchaseStatusConfirmed {
+			b.clearInlineKeyboard(chatID, query.Message.MessageID)
+			b.reply(chatID, "ℹ️ Esta compra já foi confirmada anteriormente.")
+			return
+		}
+
+		b.pendingDrafts.Delete(chatID)
+		b.clearInlineKeyboard(chatID, query.Message.MessageID)
+		b.replyMarkdown(chatID, "📝 *Nota mantida em Rascunho!*\nAcesse o sistema web na aba *Compras → Rascunhos* para revisar os itens, vincular produtos do catálogo e confirmar depois.")
+
+	case "confirm":
+		b.confirmDraftAction(ctx, chatID, query.Message.MessageID, purchaseID)
+
+	case "view":
+		draft, err := b.purchaseService.GetPurchase(ctx, purchaseID)
+		if err != nil || draft == nil {
+			b.reply(chatID, "⚠️ Rascunho não encontrado no sistema.")
+			return
+		}
+		b.sendAllDraftItems(chatID, draft)
+
+	case "cancel":
+		b.cancelDraftAction(ctx, chatID, query.Message.MessageID, purchaseID)
+	}
+}
+
+func (b *BotHandler) confirmDraftAction(ctx context.Context, chatID int64, messageID int, purchaseID uuid.UUID) {
+	user, err := b.userService.FindByTelegramChatID(ctx, chatID)
+	if err != nil || user == nil {
+		b.reply(chatID, "❌ Usuário não autenticado.")
+		return
+	}
+
+	draft, err := b.purchaseService.GetPurchase(ctx, purchaseID)
+	if err != nil || draft == nil {
+		b.reply(chatID, "⚠️ Este rascunho não foi encontrado ou já foi removido.")
+		return
+	}
+	if draft.Status == domain.PurchaseStatusConfirmed {
+		b.clearInlineKeyboard(chatID, messageID)
+		b.reply(chatID, "ℹ️ Esta compra já foi confirmada anteriormente.")
+		return
+	}
+
+	draft.UserID = user.ID
+	confirmed, err := b.purchaseService.ConfirmPurchase(ctx, draft)
+	if err != nil {
+		log.Printf("[Telegram Bot] Falha ao confirmar compra %s: %v", purchaseID, err)
+		b.reply(chatID, fmt.Sprintf("❌ Erro ao salvar compra no sistema: %v", err))
+		return
+	}
+
+	b.pendingDrafts.Delete(chatID)
+	b.clearInlineKeyboard(chatID, messageID)
+	b.reply(chatID, fmt.Sprintf("🎉 Compra confirmada e salva com sucesso! (Total R$ %.2f)", confirmed.TotalAmount))
+}
+
+func (b *BotHandler) cancelDraftAction(ctx context.Context, chatID int64, messageID int, purchaseID uuid.UUID) {
+	if err := b.purchaseService.DeletePurchase(ctx, purchaseID); err != nil {
+		log.Printf("[Telegram Bot] Aviso ao excluir rascunho cancelado %s: %v", purchaseID, err)
+	}
+	b.pendingDrafts.Delete(chatID)
+	editMsg := tgbotapi.NewEditMessageText(chatID, messageID, "❌ Rascunho cancelado e removido do sistema.")
+	_, _ = b.bot.Send(editMsg)
+}
+
+func (b *BotHandler) sendAllDraftItems(chatID int64, draft *domain.Purchase) {
+	var sb strings.Builder
+	sb.WriteString("📋 *Lista Completa de Itens:*\n\n")
+	for i, it := range draft.Items {
+		unit := it.PackageUnit
+		if unit == "" {
+			unit = "un"
+		}
+		statusLabel := "🆕 Novo"
+		if it.CanonicalProductID != nil {
+			statusLabel = "🔗 Já cadastrado"
+		}
+		sb.WriteString(fmt.Sprintf("%d. %s\n   Qtd: %.1f %s | R$ %.2f | %s\n", i+1, it.RawDescription, it.Quantity, unit, it.TotalPrice, statusLabel))
+	}
+	b.replyMarkdown(chatID, sb.String())
+}
+
+func (b *BotHandler) clearInlineKeyboard(chatID int64, messageID int) {
+	editMsg := tgbotapi.NewEditMessageReplyMarkup(chatID, messageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
+	_, _ = b.bot.Send(editMsg)
 }
 
 func (b *BotHandler) handlePantryCallback(ctx context.Context, query *tgbotapi.CallbackQuery) {

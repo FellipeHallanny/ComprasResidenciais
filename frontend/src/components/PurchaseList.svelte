@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
   import type { Purchase, Store, User } from '../types';
   import {
     ReceiptText,
@@ -51,7 +51,7 @@
 
   function getUserName(userId: string): string {
     const u = userList.find(x => x.id === userId);
-    return u?.name || 'N�o atribu�do';
+    return u?.name || 'Não atribuído';
   }
 
   function formatDate(iso: string): string {
@@ -89,7 +89,7 @@
         const full = await api.getPurchase(p.id);
         oneditpurchase?.(full);
       } catch (err) {
-        console.error('Falha ao carregar compra completa para edi��o:', err);
+        console.error('Falha ao carregar compra completa para edição:', err);
         oneditpurchase?.(p);
       } finally {
         loadingDetails = false;
@@ -99,11 +99,11 @@
     }
   }
 
-  // --- Exclus�o de Compra (Exclusivo Administrador) ---
+  // --- Exclusão de Compra (Exclusivo Administrador) ---
   let purchaseToDelete = $state<Purchase | null>(null);
   let isDeletingPurchase = $state(false);
 
-  // --- Exclus�o de Item Individual (Exclusivo Administrador) ---
+  // --- Exclusão de Item Individual (Exclusivo Administrador) ---
   interface ItemDeletionTarget {
     purchaseId: string;
     itemId: string;
@@ -113,7 +113,7 @@
   let itemToDelete = $state<ItemDeletionTarget | null>(null);
   let isDeletingItem = $state(false);
 
-  // Feedback de a��es
+  // Feedback de ações
   let actionFeedback = $state<{ type: 'success' | 'error'; message: string } | null>(null);
 
   function promptDeletePurchase(p: Purchase) {
@@ -141,7 +141,7 @@
       const deletedId = purchaseToDelete.id;
       purchaseToDelete = null;
 
-      const successMsg = `Compra de ${storeName} (${dateStr}) de ${totalStr} exclu�da com sucesso!`;
+      const successMsg = `Compra de ${storeName} (${dateStr}) de ${totalStr} excluída com sucesso!`;
       actionFeedback = { type: 'success', message: successMsg };
       setTimeout(() => {
         if (actionFeedback?.type === 'success') actionFeedback = null;
@@ -163,7 +163,7 @@
       return;
     }
     if (!item.id) {
-      actionFeedback = { type: 'error', message: 'Item sem identificador v�lido para exclus�o.' };
+      actionFeedback = { type: 'error', message: 'Item sem identificador válido para exclusão.' };
       return;
     }
     actionFeedback = null;
@@ -219,7 +219,7 @@
       <button
         onclick={() => actionFeedback = null}
         class="text-slate-400 hover:text-white p-1 rounded-md transition-colors cursor-pointer"
-        aria-label="Fechar notifica��o"
+        aria-label="Fechar notificação"
       >
         <X class="w-3.5 h-3.5" aria-hidden="true" />
       </button>
@@ -232,17 +232,17 @@
       <div class="flex items-center gap-2">
         <h2 class="text-base sm:text-lg font-semibold text-white flex items-center gap-2">
           <ReceiptText class="w-4 h-4 text-emerald-400" aria-hidden="true" />
-          Hist�rico Geral de Compras
+          Histórico Geral de Compras
         </h2>
         {#if auth.isAdmin}
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20" title="Como Administrador, voc� possui permiss�o para editar notas fiscais salvas e excluir compras ou itens">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20" title="Como Administrador, você possui permissão para editar notas fiscais salvas e excluir compras ou itens">
             <ShieldCheck class="w-3 h-3 text-amber-400" aria-hidden="true" />
             Gerenciamento Admin Ativo
           </span>
         {/if}
       </div>
       <p class="text-xs text-slate-400 mt-0.5">
-        Notas fiscais, cupons e compras manuais registradas na resid�ncia
+        Notas fiscais, cupons e compras manuais registradas na residência
       </p>
     </div>
 
@@ -282,7 +282,7 @@
         <ReceiptText class="w-10 h-10 text-slate-600 mx-auto mb-3" aria-hidden="true" />
         <p class="font-semibold text-slate-300">Nenhuma compra encontrada</p>
         <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-          {purchaseList.length === 0 ? 'Nenhuma compra foi registrada no sistema ainda. Clique em "Nova Compra" no topo para come�ar.' : 'Nenhuma compra corresponde ao filtro selecionado.'}
+          {purchaseList.length === 0 ? 'Nenhuma compra foi registrada no sistema ainda. Clique em "Nova Compra" no topo para começar.' : 'Nenhuma compra corresponde ao filtro selecionado.'}
         </p>
       </div>
     {:else}
@@ -296,7 +296,7 @@
               <th class="px-5 py-3">Origem</th>
               <th class="px-5 py-3">Status</th>
               <th class="px-5 py-3 text-right">Valor Total</th>
-              <th class="px-5 py-3 text-center">A��es</th>
+              <th class="px-5 py-3 text-center">Ações</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-[#182030]">
@@ -314,9 +314,17 @@
                   </span>
                 </td>
                 <td class="px-5 py-3.5 whitespace-nowrap">
-                  {#if p.origin === 'LLM_UPLOAD'}
+                  {#if p.origin === 'TELEGRAM'}
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                      Telegram
+                    </span>
+                  {:else if p.origin === 'LLM' || p.origin === 'LLM_UPLOAD'}
                     <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
                       <FileText class="w-3 h-3 text-slate-400" aria-hidden="true" /> Foto / Documento
+                    </span>
+                  {:else if p.origin === 'VOICE'}
+                    <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                      Áudio / Voz
                     </span>
                   {:else if p.origin === 'SEFAZ'}
                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-blue-500/10 text-blue-400 border border-blue-500/20">
@@ -409,7 +417,7 @@
             Detalhes da Compra
           </h3>
           <p class="text-xs text-slate-400 mt-0.5">
-            {getStoreName(selectedPurchase.store_id)} � {formatDate(selectedPurchase.purchased_at)} � Comprador: {getUserName(selectedPurchase.user_id)}
+            {getStoreName(selectedPurchase.store_id)} • {formatDate(selectedPurchase.purchased_at)} • Comprador: {getUserName(selectedPurchase.user_id)}
           </p>
         </div>
         <button
@@ -430,10 +438,10 @@
                 <tr>
                   <th class="px-4 py-2.5">Item</th>
                   <th class="px-4 py-2.5">Embalagem</th>
-                  <th class="px-4 py-2.5 text-right">Pre�o Total</th>
+                  <th class="px-4 py-2.5 text-right">Preço Total</th>
                   <th class="px-4 py-2.5 text-right text-emerald-400">Normalizado</th>
                   {#if auth.isAdmin}
-                    <th class="px-4 py-2.5 text-center">A��es</th>
+                    <th class="px-4 py-2.5 text-center">Ações</th>
                   {/if}
                 </tr>
               </thead>
@@ -547,7 +555,7 @@
             Excluir Compra?
           </h3>
           <p id="delete-purchase-dialog-desc" class="text-xs text-slate-400">
-            Esta a��o � irrevers�vel e excluir� permanentemente a compra e todos os itens vinculados a ela. Apenas administradores podem realizar esta exclus�o.
+            Esta ação é irreversível e excluirá permanentemente a compra e todos os itens vinculados a ela. Apenas administradores podem realizar esta exclusão.
           </p>
         </div>
       </div>
@@ -619,14 +627,14 @@
             Remover Item da Compra?
           </h3>
           <p id="delete-item-dialog-desc" class="text-xs text-slate-400">
-            O item ser� exclu�do permanentemente desta compra e o valor total da nota fiscal ser� recalculado automaticamente.
+            O item será excluído permanentemente desta compra e o valor total da nota fiscal será recalculado automaticamente.
           </p>
         </div>
       </div>
 
       <div class="p-3 bg-[#090d16] rounded-lg border border-[#1b2234] text-xs space-y-1.5">
         <div class="flex justify-between">
-          <span class="text-slate-400">Descri��o do Item:</span>
+          <span class="text-slate-400">Descrição do Item:</span>
           <span class="text-white font-medium">{itemToDelete.rawDescription}</span>
         </div>
         <div class="flex justify-between pt-1.5 border-t border-[#182030]">

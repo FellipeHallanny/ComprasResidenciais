@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -74,8 +75,15 @@ func main() {
 	poolConfig.ConnConfig.ConnectTimeout = 5 * time.Second
 
 	// Garante que 100% das conexões criadas no pool registrem os codecs do pgvector
+	// mesmo em bancos recém-criados onde a extensão vector ainda não foi habilitada.
 	poolConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
-		return pgxvec.RegisterTypes(ctx, conn)
+		if err := pgxvec.RegisterTypes(ctx, conn); err != nil {
+			if _, extErr := conn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS vector;`); extErr != nil {
+				return fmt.Errorf("register pgvector types: %w (create extension: %v)", err, extErr)
+			}
+			return pgxvec.RegisterTypes(ctx, conn)
+		}
+		return nil
 	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
