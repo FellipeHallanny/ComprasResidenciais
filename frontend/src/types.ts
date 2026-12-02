@@ -72,7 +72,7 @@ export interface CEPDetails {
 }
 
 export type PurchaseStatus = 'DRAFT' | 'CONFIRMED';
-export type PurchaseOrigin = 'MANUAL' | 'LLM_UPLOAD' | 'SEFAZ' | 'VOICE' | 'TELEGRAM';
+export type PurchaseOrigin = 'MANUAL' | 'LLM' | 'LLM_UPLOAD' | 'SEFAZ' | 'VOICE' | 'TELEGRAM';
 
 export interface PurchaseItem {
   id?: string;

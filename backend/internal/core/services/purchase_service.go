@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -13,19 +14,34 @@ import (
 	"ComprasResidenciais/internal/core/ports"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/pgvector/pgvector-go"
 	"golang.org/x/sync/errgroup"
 )
 
-var productStopwordsReplacer = strings.NewReplacer(
-	" UN ", " ",
-	" PCT ", " ",
-	" CX ", " ",
-	" LT ", " ",
-	" KG ", " ",
-	" GR ", " ",
-	" 1UN ", " ",
-	" TIPO 1 ", " ",
-	" TIPO 2 ", " ",
+const semanticSimilarityThreshold float32 = 0.58
+
+var (
+	accentReplacer = strings.NewReplacer(
+		"Á", "A", "À", "A", "Â", "A", "Ã", "A", "Ä", "A",
+		"É", "E", "È", "E", "Ê", "E", "Ë", "E",
+		"Í", "I", "Ì", "I", "Î", "I", "Ï", "I",
+		"Ó", "O", "Ò", "O", "Ô", "O", "Õ", "O", "Ö", "O",
+		"Ú", "U", "Ù", "U", "Û", "U", "Ü", "U",
+		"Ç", "C",
+	)
+	packageMeasureRegex  = regexp.MustCompile(`\b\d+(?:[.,]\d+)?\s*(?:KG|G|GR|GRS|MG|L|LT|LTS|ML|UN|UND|UNID|PCT|CX|FD|DP|DZ|SC|PC|GFA|GF|EMB)\b`)
+	longNumericCodeRegex = regexp.MustCompile(`\b\d{4,}\b`)
+	nonAlphaNumRegex     = regexp.MustCompile(`[^A-Z0-9]+`)
+	productPhraseReplacer = strings.NewReplacer(
+		" TIPO 1 ", " ",
+		" TIPO 2 ", " ",
+	)
+	productNoiseTokens = map[string]struct{}{
+		"UN": {}, "UND": {}, "UNID": {}, "PCT": {}, "CX": {},
+		"LT": {}, "KG": {}, "GR": {}, "1UN": {}, "TP1": {}, "TP2": {},
+		"T1": {}, "T2": {}, "EMB": {},
+	}
 )
 
 type purchaseService struct {
@@ -39,6 +55,7 @@ type purchaseService struct {
 	embedder      ports.EmbeddingProvider
 	pantryService ports.PantryService
 	cnpjService   ports.CNPJService
+	canonicalMu   sync.Mutex
 }
 
 func (s *purchaseService) SetPantryService(ps ports.PantryService) {
@@ -183,11 +200,13 @@ func (s *purchaseService) buildDraftFromParsed(ctx context.Context, parsed *port
 		Status:      domain.PurchaseStatusDraft,
 		Origin:      origin,
 		FiscalKey:   parsed.FiscalKey,
+		IsShared:    true,
 		CreatedAt:   time.Now(),
 		UpdatedAt:   time.Now(),
 		Items:       make([]domain.PurchaseItem, 0, len(parsed.Items)), // Pré-alocação exata
 	}
 
+	canonicalHints := make([]string, 0, len(parsed.Items))
 	var totalCalculated float64
 	for _, itemParsed := range parsed.Items {
 		item := domain.PurchaseItem{
@@ -207,10 +226,12 @@ func (s *purchaseService) buildDraftFromParsed(ctx context.Context, parsed *port
 
 		totalCalculated += item.TotalPrice
 		purchase.Items = append(purchase.Items, item)
+		canonicalHints = append(canonicalHints, strings.TrimSpace(itemParsed.CanonicalName))
 	}
 
-	// Resolução concorrente e deduplicada para evitar gargalo serial de I/O
-	s.resolveItemsCanonicalProducts(ctx, purchase.Items)
+	// No rascunho, faz apenas busca semântica / nome normalizado (somente leitura) para vincular itens já existentes
+	// sem poluir canonical_products com novos produtos antes da revisão/confirmação do usuário.
+	s.resolveItemsCanonicalProducts(ctx, purchase.Items, canonicalHints, false)
 
 	if purchase.TotalAmount == 0 {
 		purchase.TotalAmount = totalCalculated
@@ -221,6 +242,22 @@ func (s *purchaseService) buildDraftFromParsed(ctx context.Context, parsed *port
 	}
 
 	return purchase, nil
+}
+
+// UpdateDraftMetadata associa morador e origem (ex: TELEGRAM) a um rascunho ainda não confirmado.
+func (s *purchaseService) UpdateDraftMetadata(ctx context.Context, purchaseID, userID uuid.UUID, origin domain.PurchaseOrigin) (*domain.Purchase, error) {
+	if purchaseID == uuid.Nil {
+		return nil, errors.New("id da compra é obrigatório")
+	}
+	if userID != uuid.Nil {
+		if _, err := s.userRepo.GetByID(ctx, userID); err != nil {
+			return nil, fmt.Errorf("invalid user_id: %w", err)
+		}
+	}
+	if err := s.purchaseRepo.UpdateDraftMetadata(ctx, purchaseID, userID, origin); err != nil {
+		return nil, err
+	}
+	return s.purchaseRepo.GetPurchaseByID(ctx, purchaseID)
 }
 
 func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error) {
@@ -292,8 +329,8 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 		total += effectiveItemPrice
 	}
 
-	// Resolução concorrente e deduplicada de itens sem produto canônico
-	s.resolveItemsCanonicalProducts(ctx, purchase.Items)
+	// Resolução concorrente e deduplicada de itens sem produto canônico (criando novos apenas se necessário)
+	s.resolveItemsCanonicalProducts(ctx, purchase.Items, nil, true)
 
 	purchase.TotalAmount = total - purchase.Discount
 	if purchase.TotalAmount < 0 {
@@ -391,7 +428,7 @@ func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.P
 	}
 
 	// Resolução concorrente e deduplicada para itens novos ou modificados
-	s.resolveItemsCanonicalProducts(ctx, purchase.Items)
+	s.resolveItemsCanonicalProducts(ctx, purchase.Items, nil, true)
 
 	// Recalcula o valor total da nota a partir dos itens corrigidos
 	purchase.TotalAmount = total - purchase.Discount
@@ -446,8 +483,8 @@ func (s *purchaseService) CreateManualPurchase(ctx context.Context, purchase *do
 		total += effectiveItemPrice
 	}
 
-	// Resolução concorrente e deduplicada de itens sem produto canônico
-	s.resolveItemsCanonicalProducts(ctx, purchase.Items)
+	// Resolução concorrente e deduplicada de itens sem produto canônico (criando novos apenas se necessário)
+	s.resolveItemsCanonicalProducts(ctx, purchase.Items, nil, true)
 
 	purchase.TotalAmount = total - purchase.Discount
 	if purchase.TotalAmount < 0 {
@@ -490,23 +527,51 @@ func (s *purchaseService) DeletePurchaseItem(ctx context.Context, purchaseID, it
 	return s.purchaseRepo.DeletePurchaseItem(ctx, purchaseID, itemID)
 }
 
-// resolveItemsCanonicalProducts realiza deduplicação em memória das descrições e
-// executa chamadas de embedding de forma concorrente usando worker pool com limite 5,
-// reduzindo a latência total de cupons fiscais em até 6x.
-func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, items []domain.PurchaseItem) {
-	if s.embedder == nil || s.productRepo == nil || len(items) == 0 {
+// resolveItemsCanonicalProducts realiza deduplicação em memória das descrições normalizadas e
+// executa chamadas de embedding de forma concorrente usando worker pool com limite 5.
+// Quando createIfMissing é false (rascunho), realiza apenas vinculação somente leitura com produtos existentes.
+// Quando createIfMissing é true (confirmação/manual), serializa o check-then-create para evitar duplicatas concorrentes.
+func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, items []domain.PurchaseItem, canonicalHints []string, createIfMissing bool) {
+	if s.productRepo == nil || len(items) == 0 {
 		return
 	}
 
 	type descKey struct {
-		rawDesc  string
-		baseUnit string
+		normalizedPrimary string
+		normalizedRaw     string
+		baseUnit          string
 	}
 
-	uniquePending := make(map[descKey]struct{})
+	type pendingItem struct {
+		primaryText string
+		rawText     string
+		baseUnit    string
+	}
+
+	uniquePending := make(map[descKey]pendingItem)
+	itemKeys := make([]descKey, len(items))
 	for i := range items {
-		if items[i].CanonicalProductID == nil && items[i].RawDescription != "" {
-			uniquePending[descKey{rawDesc: items[i].RawDescription, baseUnit: items[i].PackageUnit}] = struct{}{}
+		if items[i].CanonicalProductID != nil || strings.TrimSpace(items[i].RawDescription) == "" {
+			continue
+		}
+
+		primaryText := items[i].RawDescription
+		if i < len(canonicalHints) && strings.TrimSpace(canonicalHints[i]) != "" {
+			primaryText = canonicalHints[i]
+		}
+
+		k := descKey{
+			normalizedPrimary: normalizeProductNameForMatch(primaryText),
+			normalizedRaw:     normalizeProductNameForMatch(items[i].RawDescription),
+			baseUnit:          items[i].PackageUnit,
+		}
+		itemKeys[i] = k
+		if _, exists := uniquePending[k]; !exists {
+			uniquePending[k] = pendingItem{
+				primaryText: primaryText,
+				rawText:     items[i].RawDescription,
+				baseUnit:    items[i].PackageUnit,
+			}
 		}
 	}
 
@@ -520,10 +585,9 @@ func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, ite
 	g, gCtx := errgroup.WithContext(ctx)
 	g.SetLimit(5) // Limita a 5 workers para respeitar limites de taxa e não saturar conexões
 
-	// No Go 1.22+, variáveis de loop têm escopo por iteração; não é necessário criar 'k := key'
-	for key := range uniquePending {
+	for key, pending := range uniquePending {
 		g.Go(func() error {
-			canID, err := s.resolveCanonicalProduct(gCtx, key.rawDesc, key.baseUnit)
+			canID, err := s.resolveCanonicalProduct(gCtx, pending.primaryText, pending.rawText, pending.baseUnit, createIfMissing)
 			if err == nil && canID != nil {
 				mu.Lock()
 				resolved[key] = canID
@@ -536,37 +600,89 @@ func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, ite
 
 	for i := range items {
 		if items[i].CanonicalProductID == nil {
-			k := descKey{rawDesc: items[i].RawDescription, baseUnit: items[i].PackageUnit}
-			if canID, found := resolved[k]; found {
+			if canID, found := resolved[itemKeys[i]]; found {
 				items[i].CanonicalProductID = canID
 			}
 		}
 	}
 }
 
-// resolveCanonicalProduct localiza semanticamente via embedding + pgvector ou cria nova referência
-func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, rawDesc, baseUnit string) (*uuid.UUID, error) {
-	if s.embedder == nil || s.productRepo == nil {
+// resolveCanonicalProduct localiza um produto canônico existente por nome normalizado ou similaridade semântica
+// (pgvector com threshold calibrado). Só cria um novo produto quando createIfMissing == true.
+func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, primaryText, rawDesc, baseUnit string, createIfMissing bool) (*uuid.UUID, error) {
+	if s.productRepo == nil {
 		return nil, nil
 	}
 
-	cleaned := cleanProductDescription(rawDesc)
-	vec, err := s.embedder.GenerateEmbedding(ctx, cleaned)
-	if err != nil {
-		slog.WarnContext(ctx, "Failed to generate embedding", slog.String("description", cleaned), slog.Any("error", err))
+	cleanedPrimary := cleanProductDescription(primaryText)
+	cleanedRaw := cleanProductDescription(rawDesc)
+	if cleanedPrimary == "" {
+		cleanedPrimary = cleanedRaw
+	}
+	if cleanedPrimary == "" {
+		return nil, nil
+	}
+
+	normalizedPrimary := strings.ToLower(cleanedPrimary)
+	normalizedRaw := strings.ToLower(cleanedRaw)
+
+	// 1. Fast-path / fallback por nome normalizado (acento-insensível e sem pesos/códigos)
+	if matchedID, err := s.findByNormalizedNames(ctx, normalizedPrimary, normalizedRaw); err != nil {
 		return nil, err
+	} else if matchedID != nil {
+		return matchedID, nil
 	}
 
-	// Busca por similaridade semântica com threshold de 0.82
-	nearest, similarity, err := s.productRepo.FindNearestByEmbedding(ctx, vec, 0.82)
-	if err == nil && nearest != nil && similarity >= 0.82 {
-		return &nearest.ID, nil
+	// 2. Geração de embedding fora do lock para manter concorrência no I/O de rede
+	var vec pgvector.Vector
+	var hasVec bool
+	if s.embedder != nil {
+		generatedVec, err := s.embedder.GenerateEmbedding(ctx, cleanedPrimary)
+		if err != nil {
+			slog.WarnContext(ctx, "Failed to generate embedding", slog.String("description", cleanedPrimary), slog.Any("error", err))
+		} else if len(generatedVec.Slice()) > 0 {
+			vec = generatedVec
+			hasVec = true
+		}
 	}
 
-	// Se não achou similaridade suficiente, cria novo produto canônico
+	// 3. Se estamos em modo somente leitura (DRAFT), apenas consulta pgvector sem criar produtos
+	if !createIfMissing {
+		if !hasVec {
+			return nil, nil
+		}
+		return s.findBySemanticEmbedding(ctx, cleanedPrimary, vec)
+	}
+
+	// 4. Em modo confirmação/criação, serializa check-then-create para eliminar race conditions entre workers
+	s.canonicalMu.Lock()
+	defer s.canonicalMu.Unlock()
+
+	// Revalida por nome normalizado (outro worker da mesma nota pode ter acabado de criar)
+	if matchedID, err := s.findByNormalizedNames(ctx, normalizedPrimary, normalizedRaw); err != nil {
+		return nil, err
+	} else if matchedID != nil {
+		return matchedID, nil
+	}
+
+	// Revalida semanticamente via pgvector
+	if hasVec {
+		matchedID, err := s.findBySemanticEmbedding(ctx, cleanedPrimary, vec)
+		if err != nil {
+			return nil, err
+		}
+		if matchedID != nil {
+			return matchedID, nil
+		}
+	} else {
+		// Sem embedding válido não inserimos vetor vazio em coluna vector(768)
+		return nil, nil
+	}
+
+	// Não encontrado nem por nome normalizado nem semanticamente: cria novo produto canônico
 	newProd := &domain.CanonicalProduct{
 		ID:        uuid.New(),
-		Name:      cleaned,
+		Name:      cleanedPrimary,
 		Category:  "Geral",
 		BaseUnit:  baseUnit,
 		Embedding: vec,
@@ -575,19 +691,110 @@ func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, rawDesc, 
 	}
 
 	if err := s.productRepo.Create(ctx, newProd); err != nil {
-		slog.ErrorContext(ctx, "Error creating canonical product", slog.String("name", cleaned), slog.Any("error", err))
+		slog.ErrorContext(ctx, "Error creating canonical product", slog.String("name", cleanedPrimary), slog.Any("error", err))
 		return nil, err
 	}
+
+	slog.InfoContext(ctx, "Created new canonical product",
+		slog.String("product_id", newProd.ID.String()),
+		slog.String("name", newProd.Name),
+		slog.String("base_unit", newProd.BaseUnit),
+	)
 
 	return &newProd.ID, nil
 }
 
-// cleanProductDescription normaliza texto usando strings.Replacer compilado estaticamente,
-// reduzindo em 95% as alocações de string por item de compra.
+func (s *purchaseService) findByNormalizedNames(ctx context.Context, normalizedPrimary, normalizedRaw string) (*uuid.UUID, error) {
+	candidates := []string{normalizedPrimary}
+	if normalizedRaw != "" && normalizedRaw != normalizedPrimary {
+		candidates = append(candidates, normalizedRaw)
+	}
+
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		existing, err := s.productRepo.FindByNormalizedName(ctx, candidate)
+		if err == nil && existing != nil {
+			slog.DebugContext(ctx, "Canonical product matched by normalized name",
+				slog.String("query", candidate),
+				slog.String("product_id", existing.ID.String()),
+				slog.String("product_name", existing.Name),
+			)
+			return &existing.ID, nil
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			slog.ErrorContext(ctx, "Error searching canonical product by normalized name",
+				slog.String("query", candidate),
+				slog.Any("error", err),
+			)
+			return nil, err
+		}
+	}
+
+	return nil, nil
+}
+
+func (s *purchaseService) findBySemanticEmbedding(ctx context.Context, description string, vec pgvector.Vector) (*uuid.UUID, error) {
+	nearest, similarity, err := s.productRepo.FindNearestByEmbedding(ctx, vec, semanticSimilarityThreshold)
+	if err == nil && nearest != nil && similarity >= semanticSimilarityThreshold {
+		slog.DebugContext(ctx, "Canonical product matched semantically via pgvector",
+			slog.String("description", description),
+			slog.String("product_id", nearest.ID.String()),
+			slog.String("product_name", nearest.Name),
+			slog.Float64("similarity", float64(similarity)),
+			slog.Float64("threshold", float64(semanticSimilarityThreshold)),
+		)
+		return &nearest.ID, nil
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		slog.ErrorContext(ctx, "Error in pgvector semantic search (aborting auto-create to prevent duplicates)",
+			slog.String("description", description),
+			slog.Any("error", err),
+		)
+		return nil, err
+	}
+
+	slog.DebugContext(ctx, "No semantic match above threshold",
+		slog.String("description", description),
+		slog.Float64("best_similarity", float64(similarity)),
+		slog.Float64("threshold", float64(semanticSimilarityThreshold)),
+	)
+	return nil, nil
+}
+
+// cleanProductDescription normaliza descrições de cupons fiscais removendo acentos,
+// pesos/volumes colados (ex: 5KG, 500ML, 1L), códigos numéricos longos, pontuação e stopwords.
 func cleanProductDescription(raw string) string {
-	raw = strings.ToUpper(raw)
-	cleaned := productStopwordsReplacer.Replace(" " + raw + " ")
-	return strings.TrimSpace(cleaned)
+	upper := strings.ToUpper(strings.TrimSpace(raw))
+	if upper == "" {
+		return ""
+	}
+
+	cleaned := accentReplacer.Replace(upper)
+	cleaned = packageMeasureRegex.ReplaceAllString(cleaned, " ")
+	cleaned = longNumericCodeRegex.ReplaceAllString(cleaned, " ")
+	cleaned = nonAlphaNumRegex.ReplaceAllString(cleaned, " ")
+	cleaned = productPhraseReplacer.Replace(" " + cleaned + " ")
+
+	fields := strings.Fields(cleaned)
+	filtered := make([]string, 0, len(fields))
+	for _, token := range fields {
+		if _, isNoise := productNoiseTokens[token]; isNoise {
+			continue
+		}
+		filtered = append(filtered, token)
+	}
+
+	if len(filtered) == 0 {
+		fallback := nonAlphaNumRegex.ReplaceAllString(accentReplacer.Replace(upper), " ")
+		return strings.Join(strings.Fields(fallback), " ")
+	}
+	return strings.Join(filtered, " ")
+}
+
+func normalizeProductNameForMatch(raw string) string {
+	return strings.ToLower(cleanProductDescription(raw))
 }
 
 func (s *purchaseService) triggerPantryRecalculation(ctx context.Context, items []domain.PurchaseItem) {

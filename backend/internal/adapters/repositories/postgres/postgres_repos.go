@@ -70,6 +70,8 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		);`,
 		`CREATE INDEX IF NOT EXISTS canonical_products_embedding_hnsw_idx 
 		ON canonical_products USING hnsw (embedding vector_cosine_ops);`,
+		`CREATE INDEX IF NOT EXISTS canonical_products_name_lower_idx
+		ON canonical_products (LOWER(TRIM(name)));`,
 		`CREATE TABLE IF NOT EXISTS purchases (
 		    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 		    user_id UUID REFERENCES household_users(id) ON DELETE SET NULL,
@@ -530,22 +532,50 @@ func (r *productRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.Canoni
 
 func (r *productRepo) FindNearestByEmbedding(ctx context.Context, vec pgvector.Vector, minSimilarity float32) (*domain.CanonicalProduct, float32, error) {
 	query := `
-		SELECT id, name, COALESCE(category, 'Geral'), base_unit, embedding, created_at, updated_at,
+		SELECT id, name, COALESCE(category, 'Geral'), base_unit, created_at, updated_at,
 		       1 - (embedding <=> $1) AS similarity
 		FROM canonical_products
-		WHERE 1 - (embedding <=> $1) >= $2
+		WHERE embedding IS NOT NULL
 		ORDER BY embedding <=> $1 ASC
 		LIMIT 1
 	`
 	var p domain.CanonicalProduct
 	var similarity float32
-	err := r.pool.QueryRow(ctx, query, vec, minSimilarity).Scan(
-		&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.Embedding, &p.CreatedAt, &p.UpdatedAt, &similarity,
+	err := r.pool.QueryRow(ctx, query, vec).Scan(
+		&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt, &similarity,
 	)
 	if err != nil {
 		return nil, 0, err
 	}
+	if similarity < minSimilarity {
+		return nil, similarity, pgx.ErrNoRows
+	}
 	return &p, similarity, nil
+}
+
+func (r *productRepo) FindByNormalizedName(ctx context.Context, normalizedName string) (*domain.CanonicalProduct, error) {
+	normalizedName = strings.TrimSpace(normalizedName)
+	if normalizedName == "" {
+		return nil, pgx.ErrNoRows
+	}
+	query := `
+		SELECT id, name, COALESCE(category, 'Geral'), base_unit, created_at, updated_at
+		FROM canonical_products
+		WHERE LOWER(TRIM(regexp_replace(
+			translate(name, 'ÁÀÂÃÄáàâãäÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇç', 'AAAAAaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCc'),
+			'[^a-zA-Z0-9]+', ' ', 'g'
+		))) = $1
+		ORDER BY created_at ASC
+		LIMIT 1
+	`
+	var p domain.CanonicalProduct
+	err := r.pool.QueryRow(ctx, query, normalizedName).Scan(
+		&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
 }
 
 func (r *productRepo) SearchSemantic(ctx context.Context, vec pgvector.Vector, limit int) ([]domain.CanonicalProduct, error) {
@@ -744,6 +774,24 @@ func (r *purchaseRepo) UpdatePurchase(ctx context.Context, p *domain.Purchase) e
 	}
 
 	return tx.Commit(ctx)
+}
+
+func (r *purchaseRepo) UpdateDraftMetadata(ctx context.Context, id, userID uuid.UUID, origin domain.PurchaseOrigin) error {
+	query := `
+		UPDATE purchases
+		SET user_id = COALESCE(NULLIF($2, '00000000-0000-0000-0000-000000000000'::uuid), user_id),
+		    origin = COALESCE(NULLIF($3, ''), origin),
+		    updated_at = $4
+		WHERE id = $1 AND status = 'DRAFT'
+	`
+	res, err := r.pool.Exec(ctx, query, id, userID, string(origin), time.Now())
+	if err != nil {
+		return fmt.Errorf("failed to update draft metadata: %w", err)
+	}
+	if res.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 func (r *purchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*domain.Purchase, error) {
