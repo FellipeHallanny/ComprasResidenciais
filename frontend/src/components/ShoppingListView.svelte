@@ -21,6 +21,7 @@
   } from '@lucide/svelte';
   import type { User, CatalogItemView, SelectedShoppingItem, PantryItemView } from '../types';
   import { api } from '../lib/api';
+  import { formatDateBR } from '../lib/date';
   import ShoppingListModal from './ShoppingListModal.svelte';
 
   interface Props {
@@ -106,14 +107,7 @@
 
   // Formata data amigável em pt-BR
   function formatDate(dateStr?: string): string {
-    if (!dateStr) return 'Sem registro';
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return 'Sem registro';
-      return d.toLocaleDateString('pt-BR');
-    } catch {
-      return 'Sem registro';
-    }
+    return formatDateBR(dateStr, undefined, 'Sem registro');
   }
 
   // Itens filtrados por busca, categoria e ordenados conforme seleção do usuário

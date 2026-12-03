@@ -18,6 +18,7 @@
   } from '@lucide/svelte';
   import type { PantryItemView, PantryItemStatus } from '../types';
   import { api } from '../lib/api';
+  import { formatDateBR } from '../lib/date';
 
   interface Props {
     onAddToList?: (product: PantryItemView) => void;
@@ -126,13 +127,7 @@
   );
 
   function formatDate(iso?: string) {
-    if (!iso) return 'N/A';
-    try {
-      const d = new Date(iso);
-      return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
-    } catch {
-      return 'N/A';
-    }
+    return formatDateBR(iso, { day: '2-digit', month: 'short' }, 'N/A');
   }
 </script>
 

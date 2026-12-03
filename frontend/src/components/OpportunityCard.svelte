@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PriceComparisonView } from '../types';
   import { CheckCircle2, TrendingDown, Calendar, AlertCircle, ShoppingCart } from '@lucide/svelte';
+  import { formatDateBR } from '../lib/date';
 
   interface Props {
     comparison: PriceComparisonView | null;
@@ -21,15 +22,9 @@
     comparison ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(comparison.average_price_per_unit) : 'R$ 0,00'
   );
 
-  const formattedDate = $derived.by(() => {
-    if (!comparison?.cheapest_purchase_date) return '';
-    try {
-      const d = new Date(comparison.cheapest_purchase_date);
-      return d.toLocaleDateString('pt-BR');
-    } catch {
-      return '';
-    }
-  });
+  const formattedDate = $derived(
+    formatDateBR(comparison?.cheapest_purchase_date, undefined, '')
+  );
 </script>
 
 {#if loading}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RecentItemPurchase } from '../types';
   import { History, Store, User, Package, Calendar } from '@lucide/svelte';
+  import { formatDateBR } from '../lib/date';
 
   interface Props {
     purchases: RecentItemPurchase[] | undefined;
@@ -11,11 +12,7 @@
   let { purchases, baseUnit, productName }: Props = $props();
 
   function formatDate(iso: string) {
-    try {
-      return new Date(iso).toLocaleDateString('pt-BR');
-    } catch {
-      return iso;
-    }
+    return formatDateBR(iso);
   }
 
   function formatBRL(val: number) {

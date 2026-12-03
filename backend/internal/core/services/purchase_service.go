@@ -455,9 +455,7 @@ func (s *purchaseService) CreateManualPurchase(ctx context.Context, purchase *do
 	}
 
 	if purchase.ID == uuid.Nil {
-		tp := time.Now()
 		purchase.ID = uuid.New()
-		purchase.PurchasedAt = tp
 	}
 	if purchase.PurchasedAt.IsZero() {
 		purchase.PurchasedAt = time.Now()

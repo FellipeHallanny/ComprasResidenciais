@@ -583,3 +583,40 @@ func TestPurchaseService_ConfirmPurchase_SerializesConcurrentCreateWithoutDuplic
 		t.Errorf("esperava ambos os itens vinculados ao mesmo produto canônico (%s vs %s)", *confirmed.Items[0].CanonicalProductID, *confirmed.Items[1].CanonicalProductID)
 	}
 }
+
+func TestPurchaseService_CreateManualPurchase_PreservesPurchasedAt(t *testing.T) {
+	ctx := context.Background()
+	userID := uuid.New()
+	storeID := uuid.New()
+	expectedDate := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
+
+	pRepo := &mockPurchaseRepo{}
+	uRepo := &mockUserRepo{user: &domain.User{ID: userID, Name: "Morador"}}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: storeID, Name: "Feira"}}
+	prodRepo := &mockProductRepo{}
+	embedder := &mockEmbedder{vec: pgvector.NewVector([]float32{0.5, 0.5})}
+
+	svc := services.NewPurchaseService(pRepo, prodRepo, sRepo, uRepo, nil, nil, embedder)
+
+	created, err := svc.CreateManualPurchase(ctx, &domain.Purchase{
+		UserID:      userID,
+		StoreID:     storeID,
+		PurchasedAt: expectedDate,
+		IsShared:    true,
+		Items: []domain.PurchaseItem{
+			{
+				RawDescription: "BANANA PRATA",
+				Quantity:       1,
+				PackageSize:    1,
+				PackageUnit:    "kg",
+				TotalPrice:     8.50,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateManualPurchase falhou: %v", err)
+	}
+	if !created.PurchasedAt.Equal(expectedDate) {
+		t.Errorf("esperava PurchasedAt %v preservado, obteve %v", expectedDate, created.PurchasedAt)
+	}
+}

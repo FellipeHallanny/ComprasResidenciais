@@ -18,6 +18,7 @@
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
+  import { formatDateBR } from '../lib/date';
 
   interface Props {
     purchases: Purchase[];
@@ -55,11 +56,7 @@
   }
 
   function formatDate(iso: string): string {
-    try {
-      return new Date(iso).toLocaleDateString('pt-BR');
-    } catch {
-      return iso;
-    }
+    return formatDateBR(iso);
   }
 
   function formatBRL(val: number): string {

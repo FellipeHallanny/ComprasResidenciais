@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import type { HouseholdBalanceView, SuggestedTransfer, UserBalanceDetail, SettlementTransfer } from '../types';
   import { api } from '../lib/api';
+  import { formatDateBR } from '../lib/date';
   import { generateQRCodeSVG } from '../lib/qrcode';
   import {
     Wallet,
@@ -548,7 +549,7 @@
             {#each recentTransfers as rt}
               <tr class="hover:bg-[#121824] transition-colors">
                 <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap tabular-nums">
-                  {new Date(rt.transferred_at).toLocaleDateString('pt-BR')}
+                  {formatDateBR(rt.transferred_at)}
                 </td>
                 <td class="py-2.5 px-3 font-medium text-white whitespace-nowrap">
                   {rt.from_user_name}
