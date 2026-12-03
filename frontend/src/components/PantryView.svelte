@@ -141,7 +141,7 @@
   <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
     <div class="flex items-center gap-3">
       <div class="p-3 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-xl">
-        <Boxes class="w-7 h-7" />
+        <Boxes class="w-7 h-7" aria-hidden="true" />
       </div>
       <div>
         <h2 class="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -158,7 +158,7 @@
       disabled={recalculating}
       class="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-medium text-sm transition-all shadow-xs cursor-pointer disabled:opacity-50"
     >
-      <RefreshCw class="w-4 h-4 {recalculating ? 'animate-spin text-indigo-500' : ''}" />
+      <RefreshCw class="w-4 h-4 {recalculating ? 'animate-spin text-indigo-500' : ''}" aria-hidden="true" />
       {recalculating ? 'Recalculando...' : 'Recalcular Previsões'}
     </button>
   </div>
@@ -181,7 +181,7 @@
   <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
     <div class="p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-3.5">
       <div class="p-2.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl">
-        <Boxes class="w-5 h-5" />
+        <Boxes class="w-5 h-5" aria-hidden="true" />
       </div>
       <div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">Monitorados</p>
@@ -194,7 +194,7 @@
       class="p-4 bg-white dark:bg-slate-900 rounded-2xl border text-left transition-all cursor-pointer shadow-xs flex items-center gap-3.5 {statusFilter === 'OUT_OF_STOCK' ? 'ring-2 ring-red-500 border-red-500' : 'border-slate-200 dark:border-slate-800 hover:border-red-300 dark:hover:border-red-800'}"
     >
       <div class="p-2.5 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-xl">
-        <XCircle class="w-5 h-5" />
+        <XCircle class="w-5 h-5" aria-hidden="true" />
       </div>
       <div>
         <p class="text-xs font-medium text-red-600 dark:text-red-400 uppercase tracking-wider">Esgotados</p>
@@ -207,7 +207,7 @@
       class="p-4 bg-white dark:bg-slate-900 rounded-2xl border text-left transition-all cursor-pointer shadow-xs flex items-center gap-3.5 {statusFilter === 'RUNNING_LOW' ? 'ring-2 ring-amber-500 border-amber-500' : 'border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-800'}"
     >
       <div class="p-2.5 bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded-xl">
-        <AlertTriangle class="w-5 h-5" />
+        <AlertTriangle class="w-5 h-5" aria-hidden="true" />
       </div>
       <div>
         <p class="text-xs font-medium text-amber-600 dark:text-amber-400 uppercase tracking-wider">Acabando</p>
@@ -220,7 +220,7 @@
       class="p-4 bg-white dark:bg-slate-900 rounded-2xl border text-left transition-all cursor-pointer shadow-xs flex items-center gap-3.5 {statusFilter === 'IN_STOCK' ? 'ring-2 ring-emerald-500 border-emerald-500' : 'border-slate-200 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-800'}"
     >
       <div class="p-2.5 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl">
-        <CheckCircle2 class="w-5 h-5" />
+        <CheckCircle2 class="w-5 h-5" aria-hidden="true" />
       </div>
       <div>
         <p class="text-xs font-medium text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Em Estoque</p>
@@ -232,7 +232,7 @@
   <!-- Filtros e Barra de Busca -->
   <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
     <div class="relative flex-1">
-      <Search class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      <Search class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
       <input
         type="text"
         bind:value={searchQuery}
@@ -268,12 +268,12 @@
   <!-- Lista de Itens da Despensa -->
   {#if loading}
     <div class="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
-      <RefreshCw class="w-8 h-8 animate-spin text-indigo-500" />
+      <RefreshCw class="w-8 h-8 animate-spin text-indigo-500" aria-hidden="true" />
       <p class="text-sm">Carregando despensa e calculando previsões...</p>
     </div>
   {:else if filteredItems.length === 0}
     <div class="py-16 bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 text-center flex flex-col items-center justify-center p-6">
-      <Boxes class="w-12 h-12 text-slate-300 dark:text-slate-600 mb-3" />
+      <Boxes class="w-12 h-12 text-slate-300 dark:text-slate-600 mb-3" aria-hidden="true" />
       <h3 class="text-base font-semibold text-slate-800 dark:text-slate-200">Nenhum produto encontrado</h3>
       <p class="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
         {searchQuery ? 'Nenhum item corresponde à busca informada.' : 'Cadastre compras no sistema para que o algoritmo de consumo calcule a despensa.'}
@@ -348,7 +348,7 @@
               <!-- Detalhes de Consumo e Última Compra -->
               <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/60 dark:border-slate-700/60">
                 <div class="flex items-center gap-1">
-                  <Calendar class="w-3.5 h-3.5 shrink-0" />
+                  <Calendar class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>Última: {formatDate(item.last_purchased_at)}</span>
                 </div>
                 <div class="flex items-center gap-1 justify-end">
@@ -365,7 +365,7 @@
             {#if item.lowest_price_per_unit > 0 && item.cheapest_store_name}
               <div class="mt-3 flex items-center justify-between text-xs bg-indigo-50/60 dark:bg-indigo-950/20 p-2.5 rounded-xl border border-indigo-100/80 dark:border-indigo-900/40">
                 <div class="flex items-center gap-1.5 text-indigo-700 dark:text-indigo-300">
-                  <Store class="w-4 h-4 shrink-0" />
+                  <Store class="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span class="font-medium truncate max-w-[130px]" title={item.cheapest_store_name}>{item.cheapest_store_name}</span>
                 </div>
                 <div class="text-right">
@@ -388,21 +388,21 @@
                   title="Marcar Em Estoque"
                   class="px-2 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer {item.status === 'IN_STOCK' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}"
                 >
-                  🟢 Estoque
+                  <span aria-hidden="true">🟢</span> Estoque
                 </button>
                 <button
                   onclick={() => handleStatusChange(item, 'RUNNING_LOW')}
                   title="Marcar Acabando"
                   class="px-2 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer {item.status === 'RUNNING_LOW' ? 'bg-amber-500 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}"
                 >
-                  🟡 Acabando
+                  <span aria-hidden="true">🟡</span> Acabando
                 </button>
                 <button
                   onclick={() => handleStatusChange(item, 'OUT_OF_STOCK')}
                   title="Marcar Esgotado"
                   class="px-2 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer {item.status === 'OUT_OF_STOCK' ? 'bg-red-600 text-white shadow-xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}"
                 >
-                  🔴 Esgotado
+                  <span aria-hidden="true">🔴</span> Esgotado
                 </button>
               </div>
             </div>
@@ -412,7 +412,7 @@
               onclick={() => onAddToList && onAddToList(item)}
               class="w-full py-2 px-3 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <ShoppingCart class="w-3.5 h-3.5" />
+              <ShoppingCart class="w-3.5 h-3.5" aria-hidden="true" />
               Adicionar à Lista de Compras
             </button>
           </div>

@@ -283,7 +283,7 @@
     <div class="p-4 bg-amber-500/10 border border-amber-500/25 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
       <div class="flex items-center gap-3">
         <div class="p-2.5 bg-amber-500/20 text-amber-400 rounded-lg shrink-0">
-          <Boxes class="w-5 h-5" />
+          <Boxes class="w-5 h-5" aria-hidden="true" />
         </div>
         <div>
           <p class="text-sm font-semibold text-white flex items-center gap-2">
@@ -302,7 +302,7 @@
         onclick={selectAllPantryAlerts}
         class="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold rounded-lg text-xs transition-colors shrink-0 cursor-pointer shadow-xs flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
       >
-        <Plus class="w-3.5 h-3.5 stroke-[2.5]" />
+        <Plus class="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
         <span>Adicionar Todos à Lista</span>
       </button>
     </div>

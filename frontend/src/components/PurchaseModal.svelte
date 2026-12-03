@@ -790,7 +790,13 @@
 
               {#if filePreview}
                 <div class="max-w-xs mx-auto mb-4 rounded-xl overflow-hidden border border-slate-700 shadow-md">
-                  <img src={filePreview} alt="Preview do cupom fiscal selecionado" class="w-full h-44 object-cover" width="320" height="176" />
+                  <img
+                    src={filePreview}
+                    alt={selectedFile ? `Pré-visualização do cupom fiscal: ${selectedFile.name}` : 'Pré-visualização do cupom fiscal selecionado'}
+                    class="w-full h-44 object-cover"
+                    width="320"
+                    height="176"
+                  />
                 </div>
               {:else}
                 <div class="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center mx-auto mb-3 border border-emerald-500/20">
@@ -1224,7 +1230,7 @@
                           <div class="absolute left-3 right-3 top-full mt-1 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 max-h-48 overflow-y-auto">
                             <div class="p-2 border-b border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
                               <span class="font-semibold flex items-center gap-1">
-                                <Search class="w-3 h-3 text-emerald-400" /> Produtos Semelhantes
+                                <Search class="w-3 h-3 text-emerald-400" aria-hidden="true" /> Produtos Semelhantes
                               </span>
                               {#if isSearchingProduct}
                                 <span class="animate-pulse text-emerald-400">Buscando…</span>

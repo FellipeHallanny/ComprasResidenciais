@@ -101,6 +101,9 @@ export default function ScannerScreen() {
           <View className="flex-row items-center justify-around w-full px-8">
             <TouchableOpacity
               onPress={() => setTorch(!torch)}
+              accessibilityRole="button"
+              accessibilityLabel={torch ? 'Desligar lanterna da câmera' : 'Ligar lanterna da câmera'}
+              accessibilityState={{ selected: torch }}
               className={`w-14 h-14 rounded-full items-center justify-center ${
                 torch ? 'bg-emerald-500' : 'bg-dark-800/80 border border-dark-700'
               }`}

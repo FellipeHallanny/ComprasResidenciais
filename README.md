@@ -1,17 +1,17 @@
 ﻿<div align="center">
-  <img src="frontend/public/favicon.svg" width="80" height="80" alt="Pechincha Logo" />
+  <img src="frontend/public/favicon.svg" width="80" height="80" alt="Pechincha brand mark: green smiling shopping bag with an amber plus badge" />
 
   # Pechincha
 
   **Intelligent grocery tracking, unit price normalization, and household shopping intelligence.**
 
-  [![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go)](https://golang.org)
-  [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte)](https://svelte.dev)
-  [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B_pgvector-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org/)
-  [![Model Context Protocol](https://img.shields.io/badge/MCP-Enabled-9B51E0?style=flat-square)](https://modelcontextprotocol.io/)
-  [![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-v4-06B6D4?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
-  [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-Enabled-F5A800?style=flat-square&logo=opentelemetry)](https://opentelemetry.io/)
-  [![Prometheus](https://img.shields.io/badge/Prometheus-Metrics-E6522C?style=flat-square&logo=prometheus)](https://prometheus.io/)
+  [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go)](https://golang.org)
+  [![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte)](https://svelte.dev)
+  [![PostgreSQL 16+ with pgvector](https://img.shields.io/badge/PostgreSQL-16%2B_pgvector-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org/)
+  [![Model Context Protocol (MCP) Enabled](https://img.shields.io/badge/MCP-Enabled-9B51E0?style=flat-square)](https://modelcontextprotocol.io/)
+  [![Tailwind CSS v4](https://img.shields.io/badge/TailwindCSS-v4-06B6D4?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
+  [![OpenTelemetry Enabled](https://img.shields.io/badge/OpenTelemetry-Enabled-F5A800?style=flat-square&logo=opentelemetry)](https://opentelemetry.io/)
+  [![Prometheus Metrics](https://img.shields.io/badge/Prometheus-Metrics-E6522C?style=flat-square&logo=prometheus)](https://prometheus.io/)
 
   [English](README.md) • [Português (Brasil)](README.pt-BR.md)
 

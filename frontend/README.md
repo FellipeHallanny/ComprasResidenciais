@@ -1,14 +1,14 @@
 <div align="center">
-  <img src="public/favicon.svg" width="64" height="64" alt="Pechincha Frontend" />
+  <img src="public/favicon.svg" width="64" height="64" alt="Pechincha Frontend brand mark: green smiling shopping bag with an amber plus badge" />
 
   # Pechincha — Frontend
 
   **Reactive single-page web dashboard built with Svelte 5 runes, Tailwind CSS v4, and TypeScript.**
 
-  [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte)](https://svelte.dev)
-  [![Tailwind CSS](https://img.shields.io/badge/TailwindCSS-v4-06B6D4?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
-  [![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite)](https://vitejs.dev)
-  [![TypeScript](https://img.shields.io/badge/TypeScript-~6.0-3178C6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
+  [![Svelte 5](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte)](https://svelte.dev)
+  [![Tailwind CSS v4](https://img.shields.io/badge/TailwindCSS-v4-06B6D4?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
+  [![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite)](https://vitejs.dev)
+  [![TypeScript ~6.0](https://img.shields.io/badge/TypeScript-~6.0-3178C6?style=flat-square&logo=typescript)](https://www.typescriptlang.org)
 
   <p>
     <a href="#overview">Overview</a> •

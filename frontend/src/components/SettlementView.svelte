@@ -58,6 +58,11 @@
   let copiedPayload = $state<string | null>(null);
   let zoomedQrTransfer = $state<SuggestedTransfer | null>(null);
 
+  const brlFormatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  function formatCurrencyBR(value: number): string {
+    return brlFormatter.format(value);
+  }
+
   async function loadBalance() {
     loading = true;
     error = '';
@@ -487,9 +492,9 @@
                   onclick={() => (zoomedQrTransfer = st)}
                   class="p-2 rounded-xl bg-white cursor-pointer hover:ring-2 hover:ring-emerald-400 transition-all shadow-sm focus:outline-none"
                   title="Clique para ampliar o QR Code"
-                  aria-label="Ampliar QR Code Pix"
+                  aria-label={`Ampliar QR Code Pix de ${formatCurrencyBR(st.amount)} para ${st.to_user_name}`}
                 >
-                  {@html generateQRCodeSVG(st.pix_payload, { size: 76, margin: 1, color: '#000000', backgroundColor: '#ffffff' })}
+                  {@html generateQRCodeSVG(st.pix_payload, { size: 76, margin: 1, color: '#000000', backgroundColor: '#ffffff', decorative: true })}
                 </button>
               {/if}
 
@@ -820,7 +825,13 @@
 
       <!-- QR Code Grande -->
       <div class="p-3 bg-white rounded-2xl inline-block shadow-xl mx-auto mb-4">
-        {@html generateQRCodeSVG(zoomedQrTransfer.pix_payload, { size: 280, margin: 4, color: '#000000', backgroundColor: '#ffffff' })}
+        {@html generateQRCodeSVG(zoomedQrTransfer.pix_payload, {
+          size: 280,
+          margin: 4,
+          color: '#000000',
+          backgroundColor: '#ffffff',
+          alt: `QR Code Pix de ${formatCurrencyBR(zoomedQrTransfer.amount)} para ${zoomedQrTransfer.to_user_name}. Escaneie com o aplicativo do seu banco para efetuar o pagamento.`
+        })}
       </div>
 
       <div class="space-y-2">
