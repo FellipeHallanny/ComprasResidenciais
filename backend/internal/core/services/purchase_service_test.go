@@ -619,4 +619,30 @@ func TestPurchaseService_CreateManualPurchase_PreservesPurchasedAt(t *testing.T)
 	if !created.PurchasedAt.Equal(expectedDate) {
 		t.Errorf("esperava PurchasedAt %v preservado, obteve %v", expectedDate, created.PurchasedAt)
 	}
+
+	// Verifica também que um timestamp legado em meia-noite UTC (01/12 00:00Z) é normalizado para 12:00 BRT
+	// para não cair fora do intervalo mensal [start, nextMonth) do GetGlobalSummary.
+	legacyMidnight := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	createdLegacy, err := svc.CreateManualPurchase(ctx, &domain.Purchase{
+		UserID:      userID,
+		StoreID:     storeID,
+		PurchasedAt: legacyMidnight,
+		IsShared:    true,
+		Items: []domain.PurchaseItem{
+			{
+				RawDescription: "MACA FUJI",
+				Quantity:       1,
+				PackageSize:    1,
+				PackageUnit:    "kg",
+				TotalPrice:     10.00,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateManualPurchase com data legada falhou: %v", err)
+	}
+	startDec, nextDec := domain.MonthBounds(time.Date(2026, 12, 3, 12, 0, 0, 0, domain.AppLocation()))
+	if createdLegacy.PurchasedAt.Before(startDec) || !createdLegacy.PurchasedAt.Before(nextDec) {
+		t.Errorf("esperava PurchasedAt normalizado (%v) dentro de dezembro [%v, %v)", createdLegacy.PurchasedAt, startDec, nextDec)
+	}
 }

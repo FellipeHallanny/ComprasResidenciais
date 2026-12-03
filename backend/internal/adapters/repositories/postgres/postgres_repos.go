@@ -168,6 +168,29 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 	}
+
+	// Saneamento idempotente de registros legados gravados exatamente em 00:00:00 UTC
+	// (convertidos para meio-dia na timezone de negócio, evitando exclusão no dia 01 do mês).
+	appTZ := domain.AppTimezoneName()
+	legacyDateFixQueries := []string{
+		`UPDATE purchases
+		 SET purchased_at = ((purchased_at AT TIME ZONE 'UTC')::date + TIME '12:00:00') AT TIME ZONE $1
+		 WHERE EXTRACT(HOUR FROM purchased_at AT TIME ZONE 'UTC') = 0
+		   AND EXTRACT(MINUTE FROM purchased_at AT TIME ZONE 'UTC') = 0
+		   AND EXTRACT(SECOND FROM purchased_at AT TIME ZONE 'UTC') = 0;`,
+		`UPDATE pantry_items
+		 SET last_purchased_at = ((last_purchased_at AT TIME ZONE 'UTC')::date + TIME '12:00:00') AT TIME ZONE $1
+		 WHERE last_purchased_at IS NOT NULL
+		   AND EXTRACT(HOUR FROM last_purchased_at AT TIME ZONE 'UTC') = 0
+		   AND EXTRACT(MINUTE FROM last_purchased_at AT TIME ZONE 'UTC') = 0
+		   AND EXTRACT(SECOND FROM last_purchased_at AT TIME ZONE 'UTC') = 0;`,
+	}
+	for _, q := range legacyDateFixQueries {
+		if _, err := pool.Exec(ctx, q, appTZ); err != nil {
+			log.Printf("Warning: error normalizing legacy UTC midnight timestamps: %v", err)
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1004,9 +1027,9 @@ func (r *purchaseRepo) GetMonthlyOscillation(ctx context.Context, canonicalProdu
 	periodsQuery := `
 		SELECT 
 			CASE 
-				WHEN EXTRACT(DAY FROM p.purchased_at) BETWEEN 1 AND 7 THEN 'Dias 01-07'
-				WHEN EXTRACT(DAY FROM p.purchased_at) BETWEEN 8 AND 14 THEN 'Dias 08-14'
-				WHEN EXTRACT(DAY FROM p.purchased_at) BETWEEN 15 AND 21 THEN 'Dias 15-21'
+				WHEN EXTRACT(DAY FROM p.purchased_at AT TIME ZONE $2) BETWEEN 1 AND 7 THEN 'Dias 01-07'
+				WHEN EXTRACT(DAY FROM p.purchased_at AT TIME ZONE $2) BETWEEN 8 AND 14 THEN 'Dias 08-14'
+				WHEN EXTRACT(DAY FROM p.purchased_at AT TIME ZONE $2) BETWEEN 15 AND 21 THEN 'Dias 15-21'
 				ELSE 'Dias 22-31'
 			END as period_label,
 			AVG(pi.normalized_price) as avg_price,
@@ -1017,7 +1040,7 @@ func (r *purchaseRepo) GetMonthlyOscillation(ctx context.Context, canonicalProdu
 		GROUP BY period_label
 		ORDER BY period_label ASC
 	`
-	rows, err := r.pool.Query(ctx, periodsQuery, canonicalProductID)
+	rows, err := r.pool.Query(ctx, periodsQuery, canonicalProductID, domain.AppTimezoneName())
 	if err != nil {
 		return nil, err
 	}
@@ -1035,58 +1058,69 @@ func (r *purchaseRepo) GetMonthlyOscillation(ctx context.Context, canonicalProdu
 }
 
 func (r *purchaseRepo) GetGlobalSummary(ctx context.Context, month time.Time) (*domain.GlobalSummaryView, error) {
-	startOfMonth := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, month.Location())
-	endOfMonth := startOfMonth.AddDate(0, 1, 0).Add(-time.Nanosecond)
+	startOfMonth, nextMonth := domain.MonthBounds(month)
 
 	summary := &domain.GlobalSummaryView{
 		SpendingByUser: make(map[string]float64),
 		TopStores:      make([]domain.StoreShareMetric, 0, 5),
 	}
 
-	_ = r.pool.QueryRow(ctx, `
+	if err := r.pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(total_amount), 0), COUNT(id)
 		FROM purchases
-		WHERE purchased_at BETWEEN $1 AND $2 AND status = 'CONFIRMED'
-	`, startOfMonth, endOfMonth).Scan(&summary.CurrentMonthTotal, &summary.TotalPurchases)
+		WHERE purchased_at >= $1 AND purchased_at < $2 AND status = 'CONFIRMED'
+	`, startOfMonth, nextMonth).Scan(&summary.CurrentMonthTotal, &summary.TotalPurchases); err != nil {
+		return nil, fmt.Errorf("failed to query monthly global totals: %w", err)
+	}
 
 	userRows, err := r.pool.Query(ctx, `
 		SELECT COALESCE(u.name, 'Não Definido'), SUM(p.total_amount)
 		FROM purchases p
 		LEFT JOIN household_users u ON u.id = p.user_id
-		WHERE p.purchased_at BETWEEN $1 AND $2 AND p.status = 'CONFIRMED'
+		WHERE p.purchased_at >= $1 AND p.purchased_at < $2 AND p.status = 'CONFIRMED'
 		GROUP BY u.name
-	`, startOfMonth, endOfMonth)
-	if err == nil {
-		defer userRows.Close()
-		for userRows.Next() {
-			var name string
-			var total float64
-			if err := userRows.Scan(&name, &total); err == nil {
-				summary.SpendingByUser[name] = total
-			}
+	`, startOfMonth, nextMonth)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query monthly spending by user: %w", err)
+	}
+	defer userRows.Close()
+	for userRows.Next() {
+		var name string
+		var total float64
+		if err := userRows.Scan(&name, &total); err != nil {
+			return nil, fmt.Errorf("failed to scan monthly spending by user: %w", err)
 		}
+		summary.SpendingByUser[name] = total
+	}
+	if err := userRows.Err(); err != nil {
+		return nil, fmt.Errorf("failed iterating monthly spending by user: %w", err)
 	}
 
 	storeRows, err := r.pool.Query(ctx, `
 		SELECT s.name, SUM(p.total_amount)
 		FROM purchases p
 		JOIN stores s ON s.id = p.store_id
-		WHERE p.purchased_at BETWEEN $1 AND $2 AND p.status = 'CONFIRMED'
+		WHERE p.purchased_at >= $1 AND p.purchased_at < $2 AND p.status = 'CONFIRMED'
 		GROUP BY s.name
 		ORDER BY SUM(p.total_amount) DESC
 		LIMIT 5
-	`, startOfMonth, endOfMonth)
-	if err == nil {
-		defer storeRows.Close()
-		for storeRows.Next() {
-			var s domain.StoreShareMetric
-			if err := storeRows.Scan(&s.StoreName, &s.TotalSpent); err == nil {
-				if summary.CurrentMonthTotal > 0 {
-					s.Percentage = (s.TotalSpent / summary.CurrentMonthTotal) * 100
-				}
-				summary.TopStores = append(summary.TopStores, s)
-			}
+	`, startOfMonth, nextMonth)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query monthly top stores: %w", err)
+	}
+	defer storeRows.Close()
+	for storeRows.Next() {
+		var s domain.StoreShareMetric
+		if err := storeRows.Scan(&s.StoreName, &s.TotalSpent); err != nil {
+			return nil, fmt.Errorf("failed to scan monthly top store: %w", err)
 		}
+		if summary.CurrentMonthTotal > 0 {
+			s.Percentage = (s.TotalSpent / summary.CurrentMonthTotal) * 100
+		}
+		summary.TopStores = append(summary.TopStores, s)
+	}
+	if err := storeRows.Err(); err != nil {
+		return nil, fmt.Errorf("failed iterating monthly top stores: %w", err)
 	}
 
 	return summary, nil

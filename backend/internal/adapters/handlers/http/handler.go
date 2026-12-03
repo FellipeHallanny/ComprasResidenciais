@@ -1471,7 +1471,7 @@ func (h *HTTPHandler) getMonthlyOscillation(c *gin.Context) {
 // @Failure      500  {object}  ErrorResponse
 // @Router       /analytics/summary [get]
 func (h *HTTPHandler) getGlobalSummary(c *gin.Context) {
-	summary, err := h.analyticsService.GetGlobalSummary(c.Request.Context(), time.Now())
+	summary, err := h.analyticsService.GetGlobalSummary(c.Request.Context(), time.Now().In(domain.AppLocation()))
 	if err != nil {
 		observability.ErrorsTotal.WithLabelValues("database").Inc()
 		slog.ErrorContext(c.Request.Context(), "Falha ao gerar resumo analítico", slog.Any("error", err))
