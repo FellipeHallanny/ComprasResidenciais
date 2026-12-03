@@ -47,7 +47,7 @@ func (s *analyticsService) GetGlobalSummary(ctx context.Context, month time.Time
 	if month.IsZero() {
 		month = time.Now()
 	}
-	return s.purchaseRepo.GetGlobalSummary(ctx, month)
+	return s.purchaseRepo.GetGlobalSummary(ctx, month.In(domain.AppLocation()))
 }
 
 func (s *analyticsService) SearchProducts(ctx context.Context, query string) ([]domain.CanonicalProduct, error) {

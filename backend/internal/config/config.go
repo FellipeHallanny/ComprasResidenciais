@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"ComprasResidenciais/internal/core/domain"
 	"ComprasResidenciais/internal/observability"
 
 	"github.com/joho/godotenv"
@@ -23,6 +24,7 @@ type Config struct {
 	SefazCertPassword string
 	JWTSecret         string
 	TelegramBotToken  string
+	AppTimezone       string
 	Observability     *observability.Config
 }
 
@@ -76,6 +78,8 @@ func LoadConfig() *Config {
 	obsConfig := observability.LoadConfigFromEnv()
 
 	geminiModel := cmp.Or(strings.TrimSpace(os.Getenv("GEMINI_MODEL")), "gemini-3.8-flash")
+	appTimezone := cmp.Or(strings.TrimSpace(os.Getenv("APP_TIMEZONE")), domain.DefaultAppTimezone)
+	domain.ConfigureAppTimezone(appTimezone)
 
 	return &Config{
 		Port:              port,
@@ -86,6 +90,7 @@ func LoadConfig() *Config {
 		SefazCertPassword: os.Getenv("SEFAZ_CERT_PASSWORD"),
 		JWTSecret:         jwtSecret,
 		TelegramBotToken:  strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN")),
+		AppTimezone:       domain.AppTimezoneName(),
 		Observability:     obsConfig,
 	}
 }

@@ -206,7 +206,7 @@ func (a *GeminiAdapter) GenerateEmbedding(ctx context.Context, text string) (pgv
 
 // ParseReceipt envia a imagem ou PDF do cupom fiscal para o Gemini extrair os dados estruturados
 func (a *GeminiAdapter) ParseReceipt(ctx context.Context, fileBytes []byte, mimeType string) (*ports.ParsedReceipt, error) {
-	now := time.Now()
+	now := time.Now().In(domain.AppLocation())
 	prompt := fmt.Sprintf(`
 Você é um especialista em extração de dados fiscais de cupons e notas fiscais de supermercado brasileiras (NFC-e / Cupom SAT).
 Data atual de referência: %s.
@@ -284,22 +284,7 @@ Regras:
 		return nil, fmt.Errorf("failed to unmarshal gemini response to JSON: %w (raw: %s)", err, cleaned)
 	}
 
-	receiptDate := now
-	if strings.TrimSpace(rawReceipt.PurchasedAt) != "" {
-		for _, layout := range []string{
-			time.RFC3339,
-			"2006-01-02T15:04:05",
-			"2006-01-02 15:04:05",
-			"2006-01-02",
-			"02/01/2006 15:04:05",
-			"02/01/2006",
-		} {
-			if t, err := time.Parse(layout, strings.TrimSpace(rawReceipt.PurchasedAt)); err == nil {
-				receiptDate = t
-				break
-			}
-		}
-	}
+	receiptDate := domain.ParsePurchaseDate(rawReceipt.PurchasedAt, now)
 
 	parsed := ports.ParsedReceipt{
 		StoreName:   rawReceipt.StoreName,
@@ -319,7 +304,7 @@ func (a *GeminiAdapter) ParseAudioIntent(ctx context.Context, audioBytes []byte,
 		mimeType = "audio/ogg"
 	}
 
-	currentRefTime := time.Now()
+	currentRefTime := time.Now().In(domain.AppLocation())
 	prompt := fmt.Sprintf(`
 Você é o assistente inteligente do Pechincha, focado em gestão, economia e compras domésticas no Brasil.
 Data e hora atual de referência: %s (ano de %d).
@@ -407,20 +392,8 @@ Regras:
 	}
 
 	purchaseDate := currentRefTime
-	if rawIntent.DateMentioned && strings.TrimSpace(rawIntent.PurchasedAt) != "" {
-		for _, layout := range []string{
-			time.RFC3339,
-			"2006-01-02T15:04:05",
-			"2006-01-02 15:04:05",
-			"2006-01-02",
-			"02/01/2006 15:04:05",
-			"02/01/2006",
-		} {
-			if t, err := time.Parse(layout, strings.TrimSpace(rawIntent.PurchasedAt)); err == nil {
-				purchaseDate = t
-				break
-			}
-		}
+	if rawIntent.DateMentioned {
+		purchaseDate = domain.ParsePurchaseDate(rawIntent.PurchasedAt, currentRefTime)
 	}
 
 	parsed := domain.ParsedAudioIntent{

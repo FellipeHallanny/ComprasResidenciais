@@ -290,6 +290,7 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 	if purchase.PurchasedAt.IsZero() {
 		purchase.PurchasedAt = existing.PurchasedAt
 	}
+	purchase.PurchasedAt = domain.NormalizeLegacyMidnightUTC(purchase.PurchasedAt)
 
 	if purchase.Origin == "" {
 		purchase.Origin = existing.Origin
@@ -379,6 +380,7 @@ func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.P
 	if purchase.PurchasedAt.IsZero() {
 		purchase.PurchasedAt = existing.PurchasedAt
 	}
+	purchase.PurchasedAt = domain.NormalizeLegacyMidnightUTC(purchase.PurchasedAt)
 
 	if purchase.Status == "" {
 		// Se a compra era rascunho e agora possui um comprador associado, promove automaticamente para confirmada
@@ -458,7 +460,9 @@ func (s *purchaseService) CreateManualPurchase(ctx context.Context, purchase *do
 		purchase.ID = uuid.New()
 	}
 	if purchase.PurchasedAt.IsZero() {
-		purchase.PurchasedAt = time.Now()
+		purchase.PurchasedAt = time.Now().In(domain.AppLocation())
+	} else {
+		purchase.PurchasedAt = domain.NormalizeLegacyMidnightUTC(purchase.PurchasedAt)
 	}
 	purchase.Origin = domain.PurchaseOriginManual
 	purchase.Status = domain.PurchaseStatusConfirmed
