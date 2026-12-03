@@ -1,15 +1,15 @@
 <div align="center">
-  <img src="../frontend/public/favicon.svg" width="64" height="64" alt="Pechincha Backend" />
+  <img src="../frontend/public/favicon.svg" width="64" height="64" alt="Pechincha Backend brand mark: green smiling shopping bag with an amber plus badge" />
 
   # Pechincha — Backend
 
   **High-performance Go 1.27 REST & MCP backend powered by Hexagonal Architecture, pgvector, and Gemini AI.**
 
-  [![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go)](https://golang.org)
-  [![Gin Framework](https://img.shields.io/badge/Gin-v1.12-008ECF?style=flat-square&logo=go)](https://gin-gonic.com/)
-  [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B_pgvector-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org/)
-  [![Model Context Protocol](https://img.shields.io/badge/MCP-Go_v1.5-9B51E0?style=flat-square)](https://modelcontextprotocol.io/)
-  [![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-Enabled-F5A800?style=flat-square&logo=opentelemetry)](https://opentelemetry.io/)
+  [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go)](https://golang.org)
+  [![Gin Framework v1.12](https://img.shields.io/badge/Gin-v1.12-008ECF?style=flat-square&logo=go)](https://gin-gonic.com/)
+  [![PostgreSQL 16+ with pgvector](https://img.shields.io/badge/PostgreSQL-16%2B_pgvector-4169E1?style=flat-square&logo=postgresql)](https://www.postgresql.org/)
+  [![Model Context Protocol MCP-Go v1.5](https://img.shields.io/badge/MCP-Go_v1.5-9B51E0?style=flat-square)](https://modelcontextprotocol.io/)
+  [![OpenTelemetry Enabled](https://img.shields.io/badge/OpenTelemetry-Enabled-F5A800?style=flat-square&logo=opentelemetry)](https://opentelemetry.io/)
 
   <p>
     <a href="#overview">Overview</a> •

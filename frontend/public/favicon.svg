@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-labelledby="pechincha-logo-title">
+  <title id="pechincha-logo-title">Logotipo do Pechincha: sacola de compras verde sorridente com selo âmbar de economia</title>
   <defs>
     <linearGradient id="pechinchaGrad" x1="12" y1="12" x2="52" y2="52" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#34d399" />

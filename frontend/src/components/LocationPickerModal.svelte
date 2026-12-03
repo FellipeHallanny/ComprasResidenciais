@@ -70,6 +70,9 @@
         } else if (data.display_name) {
           selectedAddress = data.display_name;
         }
+        if (selectedAddress) {
+          marker?.getElement()?.setAttribute('alt', `Marcador de localização selecionada: ${selectedAddress}`);
+        }
       }
     } catch (err) {
       console.error('Erro ao resolver endereço:', err);
@@ -83,7 +86,11 @@
     if (marker) {
       marker.setLatLng([lat, lng]);
     } else {
-      marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+      marker = L.marker([lat, lng], {
+        draggable: true,
+        alt: 'Marcador de localização da loja no mapa',
+        title: 'Arraste para ajustar a localização da loja',
+      }).addTo(map);
       marker.on('dragend', () => {
         if (!marker) return;
         const pos = marker.getLatLng();
@@ -291,7 +298,12 @@
 
     <!-- Leaflet Map Container -->
     <div class="flex-1 w-full h-full relative">
-      <div bind:this={mapContainer} class="w-full h-full z-0"></div>
+      <div
+        bind:this={mapContainer}
+        class="w-full h-full z-0"
+        role="region"
+        aria-label="Mapa interativo para selecionar a localização da loja"
+      ></div>
 
       <!-- Hint floating on top of map -->
       <div class="absolute top-3 left-1/2 -translate-x-1/2 bg-[#0e131f]/95 backdrop-blur-md border border-[#232d44] text-slate-300 text-xs px-3.5 py-1.5 rounded-lg shadow-lg pointer-events-none z-[400] flex items-center gap-1.5">
