@@ -4,6 +4,7 @@
 User-agent: *
 Allow: /
 Allow: /favicon.svg
+Allow: /og-image.png
 
 # Bloqueio de rotas internas da API e documentação técnica operacional
 Disallow: /api/
