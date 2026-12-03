@@ -35,6 +35,7 @@
     formatCnpj,
     type ParsedNfceInfo
   } from '../lib/nfce';
+  import { getTodayDateInput, toDateInputValue, dateInputToIso } from '../lib/date';
 
   interface Props {
     users: User[];
@@ -81,7 +82,7 @@
   let selectedUserId = $state('');
   let selectedStoreId = $state('');
   let customStoreName = $state('');
-  let purchaseDate = $state(new Date().toISOString().split('T')[0]);
+  let purchaseDate = $state(getTodayDateInput());
 
   // Items for manual entry or draft review
   let editableItems = $state<PurchaseItem[]>([
@@ -115,7 +116,7 @@
       selectedUserId = current.user_id && current.user_id !== '00000000-0000-0000-0000-000000000000' ? current.user_id : '';
       selectedStoreId = current.store_id && current.store_id !== '00000000-0000-0000-0000-000000000000' ? current.store_id : '';
       if (current.purchased_at) {
-        purchaseDate = new Date(current.purchased_at).toISOString().split('T')[0];
+        purchaseDate = toDateInputValue(current.purchased_at);
       }
       fiscalKey = current.fiscal_key || '';
       isShared = current.is_shared !== false;
@@ -303,7 +304,7 @@
       if (draft.user_id) selectedUserId = draft.user_id;
       if (draft.store_id) selectedStoreId = draft.store_id;
       if (draft.purchased_at) {
-        purchaseDate = new Date(draft.purchased_at).toISOString().split('T')[0];
+        purchaseDate = toDateInputValue(draft.purchased_at);
       }
       if (draft.items && draft.items.length > 0) {
         editableItems = draft.items.map(it => ({ ...it, discount: Number(it.discount) || 0 }));
@@ -335,6 +336,9 @@
       draftPurchase = draft;
       if (draft.user_id) selectedUserId = draft.user_id;
       if (draft.store_id) selectedStoreId = draft.store_id;
+      if (draft.purchased_at) {
+        purchaseDate = toDateInputValue(draft.purchased_at);
+      }
       if (draft.items && draft.items.length > 0) {
         editableItems = draft.items.map(it => ({ ...it, discount: Number(it.discount) || 0 }));
       }
@@ -574,7 +578,7 @@
           const payload: Partial<Purchase> = {
             user_id: selectedUserId,
             store_id: finalStoreId || initialPurchase.store_id,
-            purchased_at: new Date(purchaseDate).toISOString(),
+            purchased_at: dateInputToIso(purchaseDate, initialPurchase.purchased_at),
             total_amount: reviewTotal,
             discount: extraNoteDiscount,
             is_shared: isShared,
@@ -589,7 +593,7 @@
           const payload: Partial<Purchase> = {
             user_id: selectedUserId,
             store_id: finalStoreId || initialPurchase.store_id,
-            purchased_at: new Date(purchaseDate).toISOString(),
+            purchased_at: dateInputToIso(purchaseDate, initialPurchase.purchased_at),
             total_amount: reviewTotal,
             discount: extraNoteDiscount,
             is_shared: isShared,
@@ -604,7 +608,7 @@
         const payload: Partial<Purchase> = {
           user_id: selectedUserId,
           store_id: finalStoreId || draftPurchase.store_id,
-          purchased_at: new Date(purchaseDate).toISOString(),
+          purchased_at: dateInputToIso(purchaseDate, draftPurchase.purchased_at),
           total_amount: reviewTotal,
           discount: extraNoteDiscount,
           is_shared: isShared,
@@ -618,7 +622,7 @@
         const payload: Partial<Purchase> = {
           user_id: selectedUserId,
           store_id: finalStoreId,
-          purchased_at: new Date(purchaseDate).toISOString(),
+          purchased_at: dateInputToIso(purchaseDate),
           total_amount: reviewTotal,
           discount: extraNoteDiscount,
           is_shared: isShared,
