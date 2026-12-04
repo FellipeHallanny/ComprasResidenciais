@@ -78,10 +78,13 @@ func main() {
 	// mesmo em bancos recém-criados onde a extensão vector ainda não foi habilitada.
 	poolConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		if err := pgxvec.RegisterTypes(ctx, conn); err != nil {
-			if _, extErr := conn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS vector;`); extErr != nil {
+			// Em banco novo, conexões simultâneas disputam o CREATE EXTENSION; quem perde
+			// recebe duplicate key, mas a extensão já existe, então registra de novo mesmo assim.
+			_, extErr := conn.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS vector;`)
+			if err := pgxvec.RegisterTypes(ctx, conn); err != nil {
 				return fmt.Errorf("register pgvector types: %w (create extension: %v)", err, extErr)
 			}
-			return pgxvec.RegisterTypes(ctx, conn)
+			return nil
 		}
 		return nil
 	}

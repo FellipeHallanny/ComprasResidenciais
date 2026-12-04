@@ -20,9 +20,8 @@
   CreateTransferRequest,
   UpdateUserSplitConfigRequest,
 } from '../types';
-import { auth } from './auth.svelte';
+import { auth, API_BASE } from './auth.svelte';
 
-const API_BASE = '/api/v1';
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (res.status === 401) {
