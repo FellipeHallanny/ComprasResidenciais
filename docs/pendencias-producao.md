@@ -16,6 +16,10 @@ Itens adiados durante o deploy (Fly.io `sjc` + Cloudflare Pages + Supabase `us-w
 - [ ] **Monitoramento**: cadastrar `https://pechincha-api.fly.dev/api/v1/health` no UptimeRobot ou Better Stack (grátis). Também avisa se o Supabase pausar.
 - [ ] **Backup do banco**: plano gratuito do Supabase não tem PITR; agendar um `pg_dump` mensal.
 
+## App mobile (Expo) — Fase 5 adiada
+
+- [ ] **Publicar o app para produção**: adiado porque o app precisa de vários ajustes antes. Quando retomar: build `preview` no EAS (APK de distribuição interna) com `EXPO_PUBLIC_API_URL=https://pechincha-api.fly.dev/api/v1`. Para testar antes disso, a tela de URL customizada do app (`storage.getCustomApiUrl`) já aceita a URL do Fly. Apps nativos não enviam `Origin`, então o CORS não deve bloquear.
+
 ## Banco (Supabase)
 
 - [ ] **Limpeza apontada pelo advisor** (impacto nulo com o volume atual): índice duplicado em `purchase_items` (`idx_purchase_items_purchase_id` e `purchase_items_purchase_id_idx`), 4 FKs sem índice, políticas RLS com `auth.<função>()` reavaliada por linha. Fazer via `RunAutoMigrations`.
