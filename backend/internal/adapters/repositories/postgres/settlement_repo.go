@@ -22,14 +22,14 @@ func NewSettlementRepository(pool *pgxpool.Pool) ports.SettlementRepository {
 
 // GetCumulativeData busca os moradores ativos, os totais gastos em compras compartilhadas e as transferências históricas
 func (r *settlementRepo) GetCumulativeData(ctx context.Context) ([]domain.User, map[uuid.UUID]float64, []domain.SettlementTransfer, error) {
-	// 1. Busca todos os moradores ativos (não bloqueados)
+	// 1. Busca todos os moradores, inclusive bloqueados: o serviço decide quem entra na divisão
+	// (bloqueados não dividem gastos, mas o que pagaram ou transferiram continua contando)
 	userQuery := `
 		SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''),
 		       COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''),
 		       COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'),
 		       COALESCE(split_weight, 1.00), created_at, updated_at
 		FROM household_users
-		WHERE is_blocked = FALSE
 		ORDER BY name ASC
 	`
 	rows, err := r.pool.Query(ctx, userQuery)
@@ -57,7 +57,7 @@ func (r *settlementRepo) GetCumulativeData(ctx context.Context) ([]domain.User, 
 
 	// 2. Busca o montante gasto compartilhado por morador (apenas compras confirmadas e compartilhadas)
 	spendingQuery := `
-		SELECT user_id, COALESCE(SUM(total_amount - discount), 0.00) AS total_spent
+		SELECT user_id, COALESCE(SUM(total_amount), 0.00) AS total_spent -- total_amount já é líquido de descontos
 		FROM purchases
 		WHERE status = 'CONFIRMED'
 		  AND is_shared = TRUE

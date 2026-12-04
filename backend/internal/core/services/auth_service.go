@@ -166,6 +166,10 @@ func (s *authService) SetupInitialAdmin(ctx context.Context, name, email, passwo
 	}, nil
 }
 
+func (s *authService) InvalidateUser(id uuid.UUID) {
+	s.userCache.Delete(id)
+}
+
 func (s *authService) GetAuthStatus(ctx context.Context) (bool, error) {
 	count, err := s.userRepo.CountAdmins(ctx)
 	if err != nil {

@@ -44,16 +44,23 @@ func (s *settlementService) GetHouseholdBalance(ctx context.Context) (*domain.Ho
 		totalSharedSpent += spent
 	}
 
+	// Morador bloqueado tem peso 0: não divide os gastos, mas o que pagou ou transferiu continua no saldo
+	weightOf := func(u domain.User) float64 {
+		if u.IsBlocked {
+			return 0
+		}
+		if u.SplitWeight <= 0 {
+			return 1.0
+		}
+		return u.SplitWeight
+	}
+
 	totalWeight := 0.0
 	for _, u := range users {
-		w := u.SplitWeight
-		if w <= 0 {
-			w = 1.0
-		}
-		totalWeight += w
+		totalWeight += weightOf(u)
 	}
 	if totalWeight <= 0 {
-		totalWeight = float64(len(users))
+		totalWeight = 1.0 // nenhum morador ativo: evita divisão por zero
 	}
 
 	// 2. Calcula saldo de transferências realizadas por usuário
@@ -68,11 +75,11 @@ func (s *settlementService) GetHouseholdBalance(ctx context.Context) (*domain.Ho
 	userMap := make(map[uuid.UUID]domain.User, len(users))
 
 	for _, u := range users {
-		userMap[u.ID] = u
-		w := u.SplitWeight
-		if w <= 0 {
-			w = 1.0
+		w := weightOf(u)
+		if u.IsBlocked && spendingMap[u.ID] == 0 && netTransfersMap[u.ID] == 0 {
+			continue // bloqueado sem nada a pagar ou receber: não aparece no rateio
 		}
+		userMap[u.ID] = u
 
 		shareFraction := w / totalWeight
 		sharePercentage := roundMoney(shareFraction * 100.0)

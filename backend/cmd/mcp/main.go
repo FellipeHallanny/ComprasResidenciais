@@ -6,6 +6,7 @@ import (
 	"time"
 
 	geminiAdapter "ComprasResidenciais/internal/adapters/ai/gemini"
+	cnpjAdapter "ComprasResidenciais/internal/adapters/cnpj/opencnpj"
 	mcpServer "ComprasResidenciais/internal/adapters/handlers/mcp"
 	pgRepo "ComprasResidenciais/internal/adapters/repositories/postgres"
 	sefazAdapter "ComprasResidenciais/internal/adapters/sefaz"
@@ -80,6 +81,10 @@ func main() {
 		sefaz,
 		embedder,
 	)
+	// Mesmo comportamento da API: compras confirmadas aqui atualizam a despensa e completam a loja pelo CNPJ
+	// (sem notificador: alertas do Telegram são enviados só pelo servidor principal)
+	purchaseService.SetPantryService(services.NewPantryService(pgRepo.NewPantryRepository(pool), nil))
+	purchaseService.SetCNPJService(cnpjAdapter.NewClient())
 	analyticsService := services.NewAnalyticsService(purchaseRepository, productRepository, embedder)
 	userService := services.NewUserService(userRepository)
 

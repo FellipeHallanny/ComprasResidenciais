@@ -76,7 +76,6 @@ backend/
 │   │   └── sefaz/                # NFC-e fiscal webservice client stub
 │   ├── observability/            # Unified slog, Prometheus, OTel tracing, and pprof
 │   └── config/                   # Environment loading with godotenv and validation
-├── migrations/                   # Schema DDL and vector index creation scripts
 ├── go.mod                        # Go module definition (Go 1.27)
 └── .env.example                  # Environment variable reference
 ```

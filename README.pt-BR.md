@@ -112,7 +112,6 @@ ComprasResidenciais/
 │   │   │   └── sefaz/            # Adaptador de comunicação fiscal com a SEFAZ
 │   │   ├── observability/        # slog, Prometheus, tracing OTel e pprof
 │   │   └── config/               # Carregamento de ambiente e variáveis de configuração
-│   └── migrations/               # Esquema PostgreSQL e migrações do índice HNSW
 ├── frontend/
 │   ├── src/
 │   │   ├── components/           # Componentes Svelte 5 (Runes e snippets)
@@ -281,7 +280,7 @@ O bot nativo do Telegram permite registrar compras diretamente pelo aplicativo d
 
 1. Obtenha o token com o [@BotFather](https://t.me/BotFather) e defina `TELEGRAM_BOT_TOKEN` no `backend/.env`.
 2. Inicie o backend.
-3. No painel web, acesse a aba **Moradores** e clique em **Conectar Telegram** no seu usuário para gerar o código de 6 dígitos.
+3. No painel web, acesse a aba **Moradores** e clique em **Conectar Telegram** no seu usuário para gerar o código de 8 caracteres.
 4. No Telegram, abra a conversa com seu bot e envie:
    ```text
    /vincular 123456
@@ -343,7 +342,6 @@ A API REST opera no prefixo `/api/v1`. A documentação interativa Swagger está
 | | `GET /api/v1/analytics/price-comparison/:productId` | Comparativo de preços unitários entre mercados |
 | | `GET /api/v1/analytics/price-oscillation/:productId` | Curva de oscilação do produto nas 4 semanas do mês |
 | | `GET /api/v1/analytics/summary` | Resumo financeiro consolidado do mês atual |
-| **Lista de Compras** | `POST /api/v1/shopping-list/send-email` | Dispara lista otimizada por e-mail |
 
 ---
 

@@ -39,7 +39,8 @@
         {
           "cameraPermission": "Permita o acesso à câmera para ler QR Codes de notas fiscais."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true

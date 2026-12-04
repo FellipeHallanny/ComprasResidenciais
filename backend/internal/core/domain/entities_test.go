@@ -211,3 +211,13 @@ func TestPantryItem_EvaluateStatus(t *testing.T) {
 		t.Errorf("expected manual override status OUT_OF_STOCK, got %s", status)
 	}
 }
+
+func TestPurchaseItem_NormalizeUnits_Dozen(t *testing.T) {
+	item := domain.PurchaseItem{RawDescription: "OVOS", Quantity: 2, PackageSize: 1, PackageUnit: "dz", TotalPrice: 24}
+	if err := item.NormalizeUnits(); err != nil {
+		t.Fatal(err)
+	}
+	if item.PackageUnit != "un" || item.TotalUnits != 24 {
+		t.Fatalf("2 dúzias deveriam virar 24 un, veio %.2f %s", item.TotalUnits, item.PackageUnit)
+	}
+}

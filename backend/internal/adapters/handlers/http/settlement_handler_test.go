@@ -64,6 +64,7 @@ func setupTestRouterSettlement(svc *mockSettlementService) *gin.Engine {
 	handler := &HTTPHandler{
 		settlementService: svc,
 	}
+	r.Use(withCaller(&domain.User{ID: uuid.New(), Role: domain.UserRoleAdmin}))
 
 	api := r.Group("/api/v1")
 	{

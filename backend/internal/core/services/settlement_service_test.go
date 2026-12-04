@@ -169,3 +169,41 @@ func TestSettlementService_WeightedSplit(t *testing.T) {
 		t.Errorf("esperado transferência de R$ 400,00, obtido %.2f", st.Amount)
 	}
 }
+
+// Morador bloqueado (ex.: "excluído" com histórico) não divide os gastos, mas o que pagou continua valendo:
+// os saldos precisam somar zero e os ativos devem pagar a ele.
+func TestSettlementService_BlockedUserKeepsPaidAmount(t *testing.T) {
+	userA := domain.User{ID: uuid.New(), Name: "A", SplitWeight: 1}
+	userB := domain.User{ID: uuid.New(), Name: "B", SplitWeight: 1}
+	userC := domain.User{ID: uuid.New(), Name: "C", SplitWeight: 1, IsBlocked: true}
+	idle := domain.User{ID: uuid.New(), Name: "D", SplitWeight: 1, IsBlocked: true} // bloqueado sem movimento
+
+	repo := &mockSettlementRepo{
+		users:       []domain.User{userA, userB, userC, idle},
+		spendingMap: map[uuid.UUID]float64{userC.ID: 300},
+	}
+
+	balance, err := NewSettlementService(repo).GetHouseholdBalance(context.Background())
+	if err != nil {
+		t.Fatalf("erro inesperado: %v", err)
+	}
+
+	sum := 0.0
+	byID := map[uuid.UUID]domain.UserBalanceDetail{}
+	for _, ub := range balance.UserBalances {
+		sum += ub.CurrentBalance
+		byID[ub.UserID] = ub
+	}
+	if math.Abs(sum) > 0.01 {
+		t.Errorf("saldos devem somar 0, somaram %.2f", sum)
+	}
+	if _, ok := byID[idle.ID]; ok {
+		t.Errorf("bloqueado sem movimento não deveria aparecer no rateio")
+	}
+	if byID[userC.ID].CurrentBalance != 300 || byID[userA.ID].CurrentBalance != -150 || byID[userB.ID].CurrentBalance != -150 {
+		t.Errorf("saldos errados: A=%.2f B=%.2f C=%.2f", byID[userA.ID].CurrentBalance, byID[userB.ID].CurrentBalance, byID[userC.ID].CurrentBalance)
+	}
+	if len(balance.SuggestedTransfers) != 2 {
+		t.Errorf("esperado 2 Pix sugeridos para C, obtido %d", len(balance.SuggestedTransfers))
+	}
+}

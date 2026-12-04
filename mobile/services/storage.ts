@@ -1,26 +1,43 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
-const TOKEN_KEY = '@pechincha_token';
+const TOKEN_KEY = 'pechincha_token'; // SecureStore não aceita "@" na chave
+const LEGACY_TOKEN_KEY = '@pechincha_token';
 const USER_KEY = '@pechincha_user';
 const API_URL_KEY = '@pechincha_custom_api_url';
 const SHOPPING_LIST_KEY = '@pechincha_offline_shopping_list';
 
+// Token no Keychain/Keystore; na web não há SecureStore, então fica no AsyncStorage (localStorage)
+const isWeb = Platform.OS === 'web';
+
 export const storage = {
   async getToken(): Promise<string | null> {
     try {
-      return await AsyncStorage.getItem(TOKEN_KEY);
+      if (isWeb) return await AsyncStorage.getItem(TOKEN_KEY);
+      const token = await SecureStore.getItemAsync(TOKEN_KEY);
+      if (token) return token;
+      // Migra o token de versões antigas, que ficava em texto puro no AsyncStorage
+      const legacy = await AsyncStorage.getItem(LEGACY_TOKEN_KEY);
+      if (legacy) {
+        await SecureStore.setItemAsync(TOKEN_KEY, legacy);
+        await AsyncStorage.removeItem(LEGACY_TOKEN_KEY);
+      }
+      return legacy;
     } catch {
       return null;
     }
   },
 
   async setToken(token: string): Promise<void> {
-    await AsyncStorage.setItem(TOKEN_KEY, token);
+    if (isWeb) await AsyncStorage.setItem(TOKEN_KEY, token);
+    else await SecureStore.setItemAsync(TOKEN_KEY, token);
   },
 
   async removeToken(): Promise<void> {
-    await AsyncStorage.removeItem(TOKEN_KEY);
-    await AsyncStorage.removeItem(USER_KEY);
+    if (isWeb) await AsyncStorage.removeItem(TOKEN_KEY);
+    else await SecureStore.deleteItemAsync(TOKEN_KEY);
+    await AsyncStorage.multiRemove([LEGACY_TOKEN_KEY, USER_KEY]);
   },
 
   async getCustomApiUrl(): Promise<string | null> {

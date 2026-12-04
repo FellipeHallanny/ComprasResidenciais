@@ -21,6 +21,9 @@ import (
 
 const semanticSimilarityThreshold float32 = 0.58
 
+// Desconto negativo aumentaria o total e inflaria o "quanto pagou" no rateio
+var errNegativeDiscount = errors.New("o desconto da nota não pode ser negativo")
+
 var (
 	accentReplacer = strings.NewReplacer(
 		"Á", "A", "À", "A", "Â", "A", "Ã", "A", "Ä", "A",
@@ -168,7 +171,28 @@ func (s *purchaseService) ProcessAudioPurchase(ctx context.Context, audioBytes [
 	return draft, intent, nil
 }
 
+// ensureNewFiscalKey recusa uma nota cuja chave já foi lançada (rascunho ou confirmada).
+func (s *purchaseService) ensureNewFiscalKey(ctx context.Context, fiscalKey string) error {
+	fiscalKey = strings.TrimSpace(fiscalKey)
+	if fiscalKey == "" {
+		return nil
+	}
+	exists, err := s.purchaseRepo.ExistsByFiscalKey(ctx, fiscalKey)
+	if err != nil {
+		return fmt.Errorf("falha ao verificar nota duplicada: %w", err)
+	}
+	if exists {
+		return domain.ErrDuplicateFiscalKey
+	}
+	return nil
+}
+
 func (s *purchaseService) buildDraftFromParsed(ctx context.Context, parsed *ports.ParsedReceipt, origin domain.PurchaseOrigin) (*domain.Purchase, error) {
+	parsed.FiscalKey = strings.TrimSpace(parsed.FiscalKey)
+	if err := s.ensureNewFiscalKey(ctx, parsed.FiscalKey); err != nil {
+		return nil, err
+	}
+
 	storeName := strings.TrimSpace(parsed.StoreName)
 	cleanCNPJ := strings.TrimSpace(parsed.StoreCNPJ)
 
@@ -278,6 +302,10 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 	if err != nil {
 		return nil, fmt.Errorf("compra não encontrada: %w", err)
 	}
+	// Compra já confirmada só muda pela edição (restrita ao admin), nunca por nova confirmação
+	if existing.Status != domain.PurchaseStatusDraft {
+		return nil, errors.New("apenas compras em rascunho podem ser confirmadas")
+	}
 
 	if purchase.StoreID == uuid.Nil {
 		purchase.StoreID = existing.StoreID
@@ -304,6 +332,9 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 		purchase.CreatedAt = existing.CreatedAt
 	}
 
+	if purchase.Discount < 0 {
+		return nil, errNegativeDiscount
+	}
 	if len(purchase.Items) == 0 {
 		return nil, errors.New("a compra precisa conter pelo menos um item")
 	}
@@ -403,6 +434,9 @@ func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.P
 		purchase.CreatedAt = existing.CreatedAt
 	}
 
+	if purchase.Discount < 0 {
+		return nil, errNegativeDiscount
+	}
 	if len(purchase.Items) == 0 {
 		return nil, errors.New("a compra precisa conter pelo menos um item")
 	}
@@ -455,6 +489,13 @@ func (s *purchaseService) CreateManualPurchase(ctx context.Context, purchase *do
 	if purchase.StoreID == uuid.Nil {
 		return nil, errors.New("store_id is required")
 	}
+	if purchase.Discount < 0 {
+		return nil, errNegativeDiscount
+	}
+	purchase.FiscalKey = strings.TrimSpace(purchase.FiscalKey)
+	if err := s.ensureNewFiscalKey(ctx, purchase.FiscalKey); err != nil {
+		return nil, err
+	}
 
 	if purchase.ID == uuid.Nil {
 		purchase.ID = uuid.New()
@@ -506,9 +547,12 @@ func (s *purchaseService) GetPurchase(ctx context.Context, id uuid.UUID) (*domai
 }
 
 func (s *purchaseService) ListPurchases(ctx context.Context, limit, offset int) ([]domain.Purchase, error) {
+	// Teto evita que ?limit=2000000000 reserve memória gigante e derrube o processo
 	if limit <= 0 {
 		limit = 20
 	}
+	limit = min(limit, 200)
+	offset = max(offset, 0)
 	return s.purchaseRepo.ListPurchases(ctx, limit, offset)
 }
 

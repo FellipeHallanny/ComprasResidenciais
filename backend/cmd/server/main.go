@@ -175,7 +175,12 @@ func main() {
 		slog.Info("Notice: TELEGRAM_BOT_TOKEN não definido. Bot do Telegram desativado.")
 	}
 
-	pantryService := services.NewPantryService(pantryRepository, tgBot)
+	// Interface só recebe o bot se ele existir: um *BotHandler nil dentro da interface não é nil e dá panic
+	var pantryNotifier services.PantryNotifier
+	if tgBot != nil {
+		pantryNotifier = tgBot
+	}
+	pantryService := services.NewPantryService(pantryRepository, pantryNotifier)
 	purchaseService.SetPantryService(pantryService)
 	if tgBot != nil {
 		tgBot.SetPantryService(pantryService)
@@ -208,6 +213,12 @@ func main() {
 	// 7. Adaptador HTTP Gin (Driving Adapter) instrumentado
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
+	// Não confia em X-Forwarded-For: sem isso o rate limit por IP é burlado com um header falso.
+	// shortcut: atrás de um proxy reverso todos os clientes dividem o IP do proxy; nesse caso listar o IP dele aqui.
+	if err := router.SetTrustedProxies(nil); err != nil {
+		slog.Error("Falha ao configurar proxies confiáveis", "error", err)
+		os.Exit(1)
+	}
 	router.Use(gin.Recovery())
 	router.Use(obs.Middleware())
 	router.MaxMultipartMemory = 12 << 20 // 12 MB limite de buffer para uploads multipart
@@ -221,7 +232,7 @@ func main() {
 		c.Redirect(http.StatusMovedPermanently, "/swagger/index.html")
 	})
 
-	handler := httpHandler.NewHTTPHandler(purchaseService, analyticsService, userService, authService, pantryService, settlementService, storeRepository, cnpjService, cepService, pool)
+	handler := httpHandler.NewHTTPHandler(purchaseService, analyticsService, userService, authService, pantryService, settlementService, storeRepository, cnpjService, cepService)
 	handler.RegisterRoutes(router)
 
 	// Configuração robusta de timeouts do servidor HTTP

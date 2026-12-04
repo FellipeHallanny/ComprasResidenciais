@@ -159,24 +159,6 @@
     }, 6000);
   }
 
-  // Reset database (Only Admin)
-  async function handleResetDatabase() {
-    if (!auth.isAdmin) {
-      alert('Apenas administradores podem reiniciar o banco de dados.');
-      return;
-    }
-    if (confirm('ATENÇÃO: Deseja realmente zerar todos os dados do banco de dados? Esta ação é irreversível e apagará todas as compras, notas, estabelecimentos e moradores.')) {
-      try {
-        await api.resetDatabase();
-        alert('Banco de dados reiniciado do zero com sucesso!');
-        auth.logout(); // desconecta após reset
-        window.location.reload();
-      } catch (err: any) {
-        alert('Falha ao reiniciar o banco: ' + (err.message || 'Erro desconhecido'));
-      }
-    }
-  }
-
   const validTabs: TabId[] = ['dashboard', 'purchases', 'pantry', 'shopping-list', 'household', 'stores'];
 
   function syncRouteFromLocation() {
@@ -338,7 +320,6 @@
         editingPurchase = null;
         isPurchaseModalOpen = true;
       }}
-      onresetDatabase={handleResetDatabase}
     />
 
     <!-- Global Alert Notification -->

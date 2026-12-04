@@ -194,13 +194,6 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	return nil
 }
 
-// ResetDatabase limpa tabelas operacionais reiniciando dados para um estado limpo, preservando moradores e administradores
-func ResetDatabase(ctx context.Context, pool *pgxpool.Pool) error {
-	query := `TRUNCATE TABLE pantry_items, purchase_items, purchases, canonical_products, stores RESTART IDENTITY CASCADE;`
-	_, err := pool.Exec(ctx, query)
-	return err
-}
-
 // --- UserRepository Implementation ---
 
 type userRepo struct {
@@ -299,11 +292,8 @@ func (r *userRepo) UnlinkTelegramChatID(ctx context.Context, userID uuid.UUID) e
 func (r *userRepo) CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID) (string, error) {
 	_, _ = r.pool.Exec(ctx, `DELETE FROM telegram_link_tokens WHERE user_id = $1 OR expires_at < $2`, userID, time.Now())
 
-	b := make([]byte, 3)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	token := fmt.Sprintf("%06d", (int(b[0])<<16|int(b[1])<<8|int(b[2]))%1000000)
+	// 8 caracteres base32 (~10^12 combinações): inviável adivinhar pelo bot nos 15 min de validade
+	token := rand.Text()[:8]
 
 	expiresAt := time.Now().Add(15 * time.Minute)
 	query := `INSERT INTO telegram_link_tokens (token, user_id, expires_at) VALUES ($1, $2, $3)`
@@ -316,7 +306,8 @@ func (r *userRepo) CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID
 func (r *userRepo) ValidateTelegramLinkToken(ctx context.Context, token string) (*domain.User, error) {
 	query := `SELECT user_id FROM telegram_link_tokens WHERE token = $1 AND expires_at > $2`
 	var userID uuid.UUID
-	err := r.pool.QueryRow(ctx, query, strings.TrimSpace(token), time.Now()).Scan(&userID)
+	token = strings.ToUpper(strings.TrimSpace(token)) // aceita o código digitado em minúsculas
+	err := r.pool.QueryRow(ctx, query, token, time.Now()).Scan(&userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errors.New("código de vinculação inválido ou expirado")
@@ -447,9 +438,14 @@ func NewStoreRepository(pool *pgxpool.Pool) ports.StoreRepository {
 }
 
 func (r *storeRepo) FindOrCreateByName(ctx context.Context, name string, cnpj string) (*domain.Store, error) {
-	query := `SELECT id, name, COALESCE(cnpj, ''), COALESCE(address, ''), created_at, updated_at FROM stores WHERE LOWER(name) = LOWER($1) LIMIT 1`
+	// CNPJ (só dígitos) identifica a loja melhor que o nome, que a IA escreve de jeitos diferentes; o nome fica como reserva
+	query := `SELECT id, name, COALESCE(cnpj, ''), COALESCE(address, ''), created_at, updated_at FROM stores
+		WHERE (regexp_replace($2, '\D', '', 'g') <> '' AND regexp_replace(COALESCE(cnpj, ''), '\D', '', 'g') = regexp_replace($2, '\D', '', 'g'))
+		   OR LOWER(name) = LOWER($1)
+		ORDER BY (regexp_replace(COALESCE(cnpj, ''), '\D', '', 'g') = regexp_replace($2, '\D', '', 'g')) DESC
+		LIMIT 1`
 	var s domain.Store
-	err := r.pool.QueryRow(ctx, query, name).Scan(&s.ID, &s.Name, &s.CNPJ, &s.Address, &s.CreatedAt, &s.UpdatedAt)
+	err := r.pool.QueryRow(ctx, query, name, cnpj).Scan(&s.ID, &s.Name, &s.CNPJ, &s.Address, &s.CreatedAt, &s.UpdatedAt)
 	if err == nil {
 		return &s, nil
 	}
@@ -693,11 +689,11 @@ func (r *purchaseRepo) CreatePurchase(ctx context.Context, p *domain.Purchase) e
 	defer tx.Rollback(ctx)
 
 	purchaseQuery := `
-		INSERT INTO purchases (id, user_id, store_id, total_amount, purchased_at, status, origin, fiscal_key, is_shared, created_at, updated_at)
-		VALUES ($1, NULLIF($2, '00000000-0000-0000-0000-000000000000'::uuid), $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO purchases (id, user_id, store_id, total_amount, purchased_at, status, origin, fiscal_key, is_shared, discount, created_at, updated_at)
+		VALUES ($1, NULLIF($2, '00000000-0000-0000-0000-000000000000'::uuid), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`
 	_, err = tx.Exec(ctx, purchaseQuery,
-		p.ID, p.UserID, p.StoreID, p.TotalAmount, p.PurchasedAt, p.Status, p.Origin, p.FiscalKey, p.IsShared, p.CreatedAt, p.UpdatedAt,
+		p.ID, p.UserID, p.StoreID, p.TotalAmount, p.PurchasedAt, p.Status, p.Origin, p.FiscalKey, p.IsShared, p.Discount, p.CreatedAt, p.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to insert purchase: %w", err)
@@ -909,6 +905,12 @@ func (r *purchaseRepo) DeletePurchase(ctx context.Context, id uuid.UUID) error {
 	return tx.Commit(ctx)
 }
 
+func (r *purchaseRepo) ExistsByFiscalKey(ctx context.Context, fiscalKey string) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM purchases WHERE fiscal_key = $1)`, fiscalKey).Scan(&exists)
+	return exists, err
+}
+
 func (r *purchaseRepo) DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -924,13 +926,15 @@ func (r *purchaseRepo) DeletePurchaseItem(ctx context.Context, purchaseID, itemI
 		return nil, pgx.ErrNoRows
 	}
 
-	var newTotal float64
-	err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(total_price), 0.00) FROM purchase_items WHERE purchase_id = $1`, purchaseID).Scan(&newTotal)
-	if err != nil {
-		return nil, fmt.Errorf("failed to recalculate purchase total: %w", err)
-	}
-
-	_, err = tx.Exec(ctx, `UPDATE purchases SET total_amount = $1, updated_at = $2 WHERE id = $3`, newTotal, time.Now(), purchaseID)
+	// Mesma regra do serviço (Confirm/Update): soma de (preço - desconto do item), menos o desconto da nota, com piso 0
+	_, err = tx.Exec(ctx, `
+		UPDATE purchases p
+		SET total_amount = GREATEST(
+		        (SELECT COALESCE(SUM(GREATEST(pi.total_price - COALESCE(pi.discount, 0), 0)), 0)
+		         FROM purchase_items pi WHERE pi.purchase_id = p.id) - COALESCE(p.discount, 0),
+		        0),
+		    updated_at = $1
+		WHERE p.id = $2`, time.Now(), purchaseID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update purchase after item deletion: %w", err)
 	}
@@ -1078,7 +1082,7 @@ func (r *purchaseRepo) GetGlobalSummary(ctx context.Context, month time.Time) (*
 		FROM purchases p
 		LEFT JOIN household_users u ON u.id = p.user_id
 		WHERE p.purchased_at >= $1 AND p.purchased_at < $2 AND p.status = 'CONFIRMED'
-		GROUP BY u.name
+		GROUP BY u.id, u.name
 	`, startOfMonth, nextMonth)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query monthly spending by user: %w", err)
@@ -1090,7 +1094,14 @@ func (r *purchaseRepo) GetGlobalSummary(ctx context.Context, month time.Time) (*
 		if err := userRows.Scan(&name, &total); err != nil {
 			return nil, fmt.Errorf("failed to scan monthly spending by user: %w", err)
 		}
-		summary.SpendingByUser[name] = total
+		key := name
+		for i := 2; ; i++ { // moradores homônimos não podem somar gastos na mesma chave
+			if _, taken := summary.SpendingByUser[key]; !taken {
+				break
+			}
+			key = fmt.Sprintf("%s (%d)", name, i)
+		}
+		summary.SpendingByUser[key] = total
 	}
 	if err := userRows.Err(); err != nil {
 		return nil, fmt.Errorf("failed iterating monthly spending by user: %w", err)

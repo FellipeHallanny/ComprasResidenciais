@@ -340,23 +340,6 @@ export const api = {
     return handleResponse<GlobalSummaryView>(res);
   },
 
-  // Notificações / Lista de Compras
-  sendShoppingListEmail: async (toEmail: string, subjectOrItems: string | any[], text?: string): Promise<{ message: string }> => {
-    let listItems: any[] = [];
-    if (Array.isArray(subjectOrItems)) {
-      listItems = subjectOrItems;
-    } else {
-      listItems = [{ description: subjectOrItems, details: text || '' }];
-    }
-
-    const res = await authFetch(`${API_BASE}/shopping-list/send-email`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to_email: toEmail, list_items: listItems }),
-    });
-    return handleResponse<{ message: string }>(res);
-  },
-
   // Despensa Inteligente & Previsão de Reabastecimento (Pantry Predictor)
   getPantryItems: async (): Promise<PantryItemView[]> => {
     const res = await authFetch(`${API_BASE}/pantry`);
@@ -425,15 +408,5 @@ export const api = {
       body: JSON.stringify({ is_shared: isShared }),
     });
     return handleResponse<{ status: string; message: string }>(res);
-  },
-
-  // Admin
-  resetDatabase: async (): Promise<{ message: string }> => {
-    const res = await authFetch(`${API_BASE}/admin/reset-database`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirm: true }),
-    });
-    return handleResponse<{ message: string }>(res);
   },
 };

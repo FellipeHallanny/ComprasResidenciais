@@ -495,6 +495,29 @@ func TestPurchaseService_ConfirmPurchase_DoesNotCreateDuplicateOnPgvectorError(t
 	}
 }
 
+func TestPurchaseService_ConfirmPurchase_RejectsAlreadyConfirmed(t *testing.T) {
+	userID := uuid.New()
+	purchaseID := uuid.New()
+	stored := &domain.Purchase{ID: purchaseID, StoreID: uuid.New(), Status: domain.PurchaseStatusConfirmed, UserID: userID, TotalAmount: 50}
+
+	pRepo := &mockPurchaseRepo{purchase: stored}
+	uRepo := &mockUserRepo{user: &domain.User{ID: userID, Name: "Morador"}}
+	svc := services.NewPurchaseService(pRepo, &mockProductRepo{}, &mockStoreRepo{}, uRepo, nil, nil, nil)
+
+	// Tentativa de reescrever valor e itens de uma compra já confirmada pela rota de confirmação
+	_, err := svc.ConfirmPurchase(context.Background(), &domain.Purchase{
+		ID:     purchaseID,
+		UserID: userID,
+		Items:  []domain.PurchaseItem{{RawDescription: "X", Quantity: 1, PackageSize: 1, PackageUnit: "un", TotalPrice: 1}},
+	})
+	if err == nil {
+		t.Fatal("esperava erro ao confirmar compra já confirmada")
+	}
+	if stored.TotalAmount != 50 {
+		t.Fatalf("compra confirmada não pode ser alterada; total virou %.2f", stored.TotalAmount)
+	}
+}
+
 func TestPurchaseService_UpdateDraftMetadata(t *testing.T) {
 	ctx := context.Background()
 	userID := uuid.New()
@@ -644,5 +667,26 @@ func TestPurchaseService_CreateManualPurchase_PreservesPurchasedAt(t *testing.T)
 	startDec, nextDec := domain.MonthBounds(time.Date(2026, 12, 3, 12, 0, 0, 0, domain.AppLocation()))
 	if createdLegacy.PurchasedAt.Before(startDec) || !createdLegacy.PurchasedAt.Before(nextDec) {
 		t.Errorf("esperava PurchasedAt normalizado (%v) dentro de dezembro [%v, %v)", createdLegacy.PurchasedAt, startDec, nextDec)
+	}
+}
+
+func (m *mockPurchaseRepo) ExistsByFiscalKey(ctx context.Context, fiscalKey string) (bool, error) {
+	return m.purchase != nil && m.purchase.FiscalKey == fiscalKey, nil
+}
+
+func TestPurchaseService_CreateManualPurchase_RejectsDuplicateFiscalKey(t *testing.T) {
+	ctx := context.Background()
+	key := "35240612345678000190650010000012341000012345"
+	pRepo := &mockPurchaseRepo{purchase: &domain.Purchase{ID: uuid.New(), FiscalKey: key}}
+	uRepo := &mockUserRepo{user: &domain.User{ID: uuid.New(), Name: "Morador"}}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: uuid.New(), Name: "Feira"}}
+	svc := services.NewPurchaseService(pRepo, &mockProductRepo{}, sRepo, uRepo, nil, nil, &mockEmbedder{vec: pgvector.NewVector([]float32{0.5, 0.5})})
+
+	_, err := svc.CreateManualPurchase(ctx, &domain.Purchase{
+		UserID: uRepo.user.ID, StoreID: sRepo.store.ID, FiscalKey: key,
+		Items: []domain.PurchaseItem{{RawDescription: "ARROZ", Quantity: 1, PackageSize: 1, PackageUnit: "kg", TotalPrice: 10}},
+	})
+	if !errors.Is(err, domain.ErrDuplicateFiscalKey) {
+		t.Fatalf("esperava ErrDuplicateFiscalKey, veio %v", err)
 	}
 }

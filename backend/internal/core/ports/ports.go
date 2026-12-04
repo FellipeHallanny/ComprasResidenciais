@@ -72,6 +72,8 @@ type PurchaseRepository interface {
 	ListPurchases(ctx context.Context, limit int, offset int) ([]domain.Purchase, error)
 	DeletePurchase(ctx context.Context, id uuid.UUID) error
 	DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error)
+	// ExistsByFiscalKey diz se já há compra (rascunho ou confirmada) com esta chave de acesso da nota
+	ExistsByFiscalKey(ctx context.Context, fiscalKey string) (bool, error)
 
 	// Consultas analíticas
 	GetPriceComparison(ctx context.Context, canonicalProductID uuid.UUID) (*domain.PriceComparisonView, error)
@@ -189,6 +191,8 @@ type AuthService interface {
 	SetupInitialAdmin(ctx context.Context, name, email, password string) (*domain.LoginResponse, error)
 	GetAuthStatus(ctx context.Context) (bool, error)
 	ValidateToken(ctx context.Context, tokenString string) (*domain.User, error)
+	// InvalidateUser descarta o usuário do cache de autenticação após alteração ou bloqueio
+	InvalidateUser(id uuid.UUID)
 }
 
 // PantryService define os casos de uso para a Despensa Inteligente e o algoritmo de previsão

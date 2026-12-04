@@ -12,7 +12,6 @@ import (
 
 	"ComprasResidenciais/internal/adapters/cep/viacep"
 	"ComprasResidenciais/internal/adapters/cnpj/opencnpj"
-	"ComprasResidenciais/internal/adapters/repositories/postgres"
 	"ComprasResidenciais/internal/core/domain"
 	"ComprasResidenciais/internal/core/ports"
 	"ComprasResidenciais/internal/observability"
@@ -20,7 +19,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/time/rate"
 )
 
@@ -60,18 +58,6 @@ type ProcessFiscalKeyRequest struct {
 	FiscalKey string `json:"fiscal_key" binding:"required" example:"35240100000000000000650010000000011000000018"`
 }
 
-// SendShoppingListEmailRequest payload para envio de lista de compras
-type SendShoppingListEmailRequest struct {
-	ToEmail string `json:"to_email" binding:"required,email" example:"morador@email.com"`
-	Subject string `json:"subject" binding:"required" example:"Lista de Compras da Residência"`
-	Content string `json:"content" binding:"required" example:"Itens recomendados:\n- Arroz Tipo 1\n- Feijão Carioca"`
-}
-
-// ResetDatabaseRequest payload de confirmação para reiniciar o banco de dados
-type ResetDatabaseRequest struct {
-	Confirm string `json:"confirm" binding:"required" example:"CONFIRMAR_RESET"`
-}
-
 // UpdatePantryStatusRequest payload para alteração de status do item na despensa
 type UpdatePantryStatusRequest struct {
 	Status string `json:"status" binding:"required" example:"RUNNING_LOW"`
@@ -103,7 +89,6 @@ type HTTPHandler struct {
 	storeRepo         ports.StoreRepository
 	cnpjService       ports.CNPJService
 	cepService        ports.CEPService
-	pool              *pgxpool.Pool
 }
 
 func NewHTTPHandler(
@@ -116,7 +101,6 @@ func NewHTTPHandler(
 	storeRepo ports.StoreRepository,
 	cnpjService ports.CNPJService,
 	cepService ports.CEPService,
-	pool *pgxpool.Pool,
 ) *HTTPHandler {
 	return &HTTPHandler{
 		purchaseService:   purchaseService,
@@ -128,7 +112,6 @@ func NewHTTPHandler(
 		storeRepo:         storeRepo,
 		cnpjService:       cnpjService,
 		cepService:        cepService,
-		pool:              pool,
 	}
 }
 
@@ -141,26 +124,6 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 	// Limitadores de taxa por IP para prevenção de força bruta e DoS
 	authLimiter := NewIPRateLimiter(rate.Every(12*time.Second), 5)  // ~5 requisições/minuto com burst 5
 	uploadLimiter := NewIPRateLimiter(rate.Every(6*time.Second), 5) // ~10 uploads/minuto com burst 5
-
-	// Endpoint robots.txt padrão para crawlers e mecanismos de busca
-	r.GET("/robots.txt", func(c *gin.Context) {
-		c.Header("Content-Type", "text/plain; charset=utf-8")
-		c.String(http.StatusOK, "# robots.txt — Pechincha\nUser-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /debug/\nDisallow: /404\n\nSitemap: https://pechincha.app/sitemap.xml\n")
-	})
-
-	// Endpoint sitemap.xml padrão para indexação de motores de busca
-	r.GET("/sitemap.xml", func(c *gin.Context) {
-		c.Header("Content-Type", "application/xml; charset=utf-8")
-		c.String(http.StatusOK, `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://pechincha.app/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
-  <url><loc>https://pechincha.app/purchases</loc><changefreq>daily</changefreq><priority>0.9</priority></url>
-  <url><loc>https://pechincha.app/pantry</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
-  <url><loc>https://pechincha.app/shopping-list</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://pechincha.app/household</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
-  <url><loc>https://pechincha.app/stores</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
-</urlset>`)
-	})
 
 	api := r.Group("/api/v1")
 	{
@@ -216,9 +179,6 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			protected.GET("/analytics/price-oscillation/:productId", h.getMonthlyOscillation)
 			protected.GET("/analytics/summary", h.getGlobalSummary)
 
-			// Lista de Compras / Notificações
-			protected.POST("/shopping-list/send-email", h.sendShoppingListEmail)
-
 			// Despensa Inteligente & Previsão de Reabastecimento (Pantry Predictor)
 			protected.GET("/pantry", h.listPantryItems)
 			protected.PATCH("/pantry/:id/status", h.updatePantryItemStatus)
@@ -231,161 +191,20 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			protected.GET("/settlements/transfers", h.listSettlementTransfers)
 			protected.PATCH("/users/:id/split-config", h.updateUserSplitConfig)
 			protected.PATCH("/purchases/:id/shared", h.updatePurchaseShared)
-
-			// Admin / Manutenção (Apenas ADMIN com confirmação explícita)
-			//protected.POST("/admin/reset-database", RequireAdminMiddleware(), h.resetDatabase)
 		}
 	}
 
-	// Handler personalizado para rotas não mapeadas (HTTP 404)
+	// Rotas não mapeadas (HTTP 404): este servidor é só a API, as páginas ficam no frontend
 	r.NoRoute(func(c *gin.Context) {
-		path := c.Request.URL.Path
-		accept := c.GetHeader("Accept")
-
-		// Se a requisição for para a API, swagger ou solicitar explicitamente JSON
-		if strings.HasPrefix(path, "/api") || strings.Contains(accept, "application/json") {
-			c.JSON(http.StatusNotFound, gin.H{
-				"status":        http.StatusNotFound,
-				"error":         "Rota ou recurso não encontrado na API do Pechincha",
-				"path":          path,
-				"method":        c.Request.Method,
-				"documentation": "/swagger/index.html",
-				"timestamp":     time.Now().UTC().Format(time.RFC3339),
-			})
-			return
-		}
-
-		// Resposta HTML personalizada com o mesmo design system dark e minimalista do Pechincha
-		c.Header("Content-Type", "text/html; charset=utf-8")
-		c.String(http.StatusNotFound, renderNotFoundHTML(path))
+		c.JSON(http.StatusNotFound, gin.H{
+			"status":        http.StatusNotFound,
+			"error":         "Rota ou recurso não encontrado na API do Pechincha",
+			"path":          c.Request.URL.Path,
+			"method":        c.Request.Method,
+			"documentation": "/swagger/index.html",
+			"timestamp":     time.Now().UTC().Format(time.RFC3339),
+		})
 	})
-}
-
-// renderNotFoundHTML gera página de erro 404 formatada no padrão visual do Pechincha
-func renderNotFoundHTML(path string) string {
-	escapedPath := strings.ReplaceAll(path, "<", "&lt;")
-	escapedPath = strings.ReplaceAll(escapedPath, ">", "&gt;")
-	return fmt.Sprintf(`<!doctype html>
-<html lang="pt-BR" class="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>404 — Página Não Encontrada | Pechincha</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background-color: #0a0d14;
-      color: #f1f5f9;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 1.5rem;
-    }
-    .card {
-      background: #0e131f;
-      border: 1px solid #1f293d;
-      border-radius: 1rem;
-      padding: 2.5rem 2rem;
-      max-width: 520px;
-      width: 100%%;
-      text-align: center;
-      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
-    }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      background: #141c2c;
-      border: 1px solid rgba(16, 185, 129, 0.3);
-      color: #34d399;
-      font-size: 0.75rem;
-      font-weight: 600;
-      padding: 0.35rem 0.85rem;
-      border-radius: 9999px;
-      margin-bottom: 1.25rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    }
-    .dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 9999px;
-      background-color: #10b981;
-    }
-    h1 {
-      font-size: 1.875rem;
-      font-weight: 800;
-      color: #ffffff;
-      margin-bottom: 0.75rem;
-      letter-spacing: -0.025em;
-    }
-    p {
-      font-size: 0.875rem;
-      color: #94a3b8;
-      line-height: 1.5;
-      margin-bottom: 1.5rem;
-    }
-    .path-box {
-      background: #070a10;
-      border: 1px solid #182234;
-      border-radius: 0.5rem;
-      padding: 0.6rem 0.85rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.75rem;
-      color: #6ee7b7;
-      word-break: break-all;
-      margin-bottom: 1.75rem;
-    }
-    .actions {
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-    .btn-primary {
-      background: #10b981;
-      color: #022c22;
-      font-weight: 700;
-      font-size: 0.875rem;
-      padding: 0.75rem 1.25rem;
-      border-radius: 0.5rem;
-      text-decoration: none;
-      transition: background 0.15s ease;
-      display: inline-block;
-    }
-    .btn-primary:hover { background: #34d399; }
-    .btn-secondary {
-      background: #141c2c;
-      color: #cbd5e1;
-      font-weight: 500;
-      font-size: 0.875rem;
-      padding: 0.75rem 1.25rem;
-      border-radius: 0.5rem;
-      text-decoration: none;
-      border: 1px solid #232f48;
-      transition: background 0.15s ease;
-      display: inline-block;
-    }
-    .btn-secondary:hover { background: #1c273e; color: #ffffff; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div class="badge">
-      <span class="dot"></span>
-      ERRO 404 &bull; NÃO ENCONTRADO
-    </div>
-    <h1>Corredor Não Encontrado</h1>
-    <p>A rota solicitada não existe ou foi descontinuada na infraestrutura do Pechincha.</p>
-    <div class="path-box">Rota: %s</div>
-    <div class="actions">
-      <a href="/" class="btn-primary">Voltar para o Pechincha</a>
-      <a href="/swagger/index.html" class="btn-secondary">Documentação da API (Swagger)</a>
-    </div>
-  </div>
-</body>
-</html>`, escapedPath)
 }
 
 // @Summary      Health Check
@@ -571,6 +390,10 @@ func (h *HTTPHandler) updateUser(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "usuário não autenticado"})
 		return
 	}
+	if !canActOn(c, id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "você só pode alterar o seu próprio cadastro"})
+		return
+	}
 
 	// Regra de segurança: Apenas ADMIN pode bloquear/desbloquear usuários ou conceder papel de admin
 	if caller.Role != domain.UserRoleAdmin {
@@ -595,6 +418,7 @@ func (h *HTTPHandler) updateUser(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao atualizar morador"})
 		return
 	}
+	h.authService.InvalidateUser(id) // bloqueio e troca de papel valem já no próximo request
 	c.JSON(http.StatusOK, user)
 }
 
@@ -629,6 +453,7 @@ func (h *HTTPHandler) deleteUser(c *gin.Context) {
 		return
 	}
 
+	h.authService.InvalidateUser(id)
 	c.JSON(http.StatusOK, result)
 }
 
@@ -651,12 +476,9 @@ func (h *HTTPHandler) generateTelegramToken(c *gin.Context) {
 		return
 	}
 
-	caller, exists := c.Get("user")
-	if exists {
-		if u, ok := caller.(*domain.User); ok && u.Role != domain.UserRoleAdmin && u.ID != id {
-			c.JSON(http.StatusForbidden, gin.H{"error": "você só pode gerar código para seu próprio usuário"})
-			return
-		}
+	if !canActOn(c, id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "você só pode gerar código para seu próprio usuário"})
+		return
 	}
 
 	token, err := h.userService.CreateTelegramLinkToken(c.Request.Context(), id)
@@ -687,6 +509,11 @@ func (h *HTTPHandler) unlinkTelegram(c *gin.Context) {
 	id, err := uuid.Parse(idStr)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "formato de id inválido"})
+		return
+	}
+
+	if !canActOn(c, id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "você só pode desvincular o seu próprio Telegram"})
 		return
 	}
 
@@ -920,45 +747,6 @@ func (h *HTTPHandler) lookupCEP(c *gin.Context) {
 	c.JSON(http.StatusOK, details)
 }
 
-// @Summary      Reiniciar dados operacionais do banco de dados
-// @Description  Efetua truncate nas tabelas de compras, itens, catálogo e lojas preservando os moradores e acessos (Requer ADMIN e payload de confirmação)
-// @Tags         Admin
-// @Security     BearerAuth
-// @Accept       json
-// @Produce      json
-// @Param        request  body      ResetDatabaseRequest  true  "Confirmação da operação"
-// @Success      200      {object}  MessageResponse
-// @Failure      400      {object}  ErrorResponse  "Confirmação inválida"
-// @Failure      403      {object}  ErrorResponse  "Requer ADMIN"
-// @Failure      500      {object}  ErrorResponse
-// @Router       /admin/reset-database [post]
-func (h *HTTPHandler) resetDatabase(c *gin.Context) {
-	var req ResetDatabaseRequest
-	if err := c.ShouldBindJSON(&req); err != nil || req.Confirm != "CONFIRMAR_RESET" {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "Ação destrutiva requer confirmação explícita. Envie no corpo da requisição: {\"confirm\": \"CONFIRMAR_RESET\"}",
-		})
-		return
-	}
-
-	if h.pool == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Conexão com o banco de dados não inicializada"})
-		return
-	}
-
-	if err := postgres.ResetDatabase(c.Request.Context(), h.pool); err != nil {
-		observability.ErrorsTotal.WithLabelValues("database").Inc()
-		slog.ErrorContext(c.Request.Context(), "Falha ao reiniciar dados operacionais", slog.Any("error", err))
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao reiniciar dados operacionais"})
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"status":  "ok",
-		"message": "Tabelas operacionais reiniciadas com sucesso. Moradores e credenciais foram preservados para manter a integridade de acesso.",
-	})
-}
-
 // @Summary      Processar cupom fiscal com IA Gemini Vision
 // @Description  Faz upload de imagem (JPG, PNG, WebP, HEIC) ou PDF do cupom e realiza extração multimodal inteligente de itens, quantidades e valores criando um rascunho (Draft)
 // @Tags         Purchases
@@ -1062,6 +850,10 @@ func (h *HTTPHandler) uploadReceipt(c *gin.Context) {
 	} else {
 		var imgErr error
 		draft, imgErr = h.purchaseService.ProcessReceiptFile(c.Request.Context(), fileBytes, mimeType)
+		if errors.Is(imgErr, domain.ErrDuplicateFiscalKey) {
+			c.JSON(http.StatusConflict, gin.H{"error": imgErr.Error()})
+			return
+		}
 		if imgErr != nil {
 			observability.ReceiptProcessingTotal.WithLabelValues("gemini", "error").Inc()
 			observability.ErrorsTotal.WithLabelValues("ai").Inc()
@@ -1101,6 +893,10 @@ func (h *HTTPHandler) processFiscalKey(c *gin.Context) {
 
 	sefazStart := time.Now()
 	draft, err := h.purchaseService.ProcessFiscalKey(c.Request.Context(), req.FiscalKey)
+	if errors.Is(err, domain.ErrDuplicateFiscalKey) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		observability.ReceiptProcessingTotal.WithLabelValues("sefaz", "error").Inc()
 		observability.ErrorsTotal.WithLabelValues("external_api").Inc()
@@ -1482,33 +1278,6 @@ func (h *HTTPHandler) getGlobalSummary(c *gin.Context) {
 	c.JSON(http.StatusOK, summary)
 }
 
-// @Summary      Enviar lista de compras por e-mail
-// @Description  Envia o conteúdo da lista de compras gerada para o e-mail do morador
-// @Tags         ShoppingList
-// @Security     BearerAuth
-// @Accept       json
-// @Produce      json
-// @Param        request  body      SendShoppingListEmailRequest  true  "Dados para envio da lista"
-// @Success      200      {object}  MessageResponse
-// @Failure      400      {object}  ErrorResponse
-// @Router       /shopping-list/send-email [post]
-func (h *HTTPHandler) sendShoppingListEmail(c *gin.Context) {
-	var req SendShoppingListEmailRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	slog.InfoContext(c.Request.Context(), "Lista de compras enviada com sucesso",
-		slog.String("recipient", req.ToEmail),
-		slog.String("subject", req.Subject),
-	)
-	c.JSON(http.StatusOK, gin.H{
-		"status":  "ok",
-		"message": fmt.Sprintf("Lista de compras enviada para %s com sucesso.", req.ToEmail),
-	})
-}
-
 // @Summary      Listar itens da despensa inteligente
 // @Description  Retorna o catálogo de produtos com projeção de consumo, status de estoque e melhor preço recente
 // @Tags         Pantry
@@ -1652,12 +1421,12 @@ func (h *HTTPHandler) createSettlementTransfer(c *gin.Context) {
 		return
 	}
 
-	var operatorID *uuid.UUID
-	if user, exists := c.Get("user"); exists {
-		if u, ok := user.(*domain.User); ok && u != nil {
-			operatorID = &u.ID
-		}
+	// Só quem participa da transferência (ou o admin) pode registrá-la
+	if !canActOn(c, req.FromUserID) && !canActOn(c, req.ToUserID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "você só pode registrar transferências das quais participa"})
+		return
 	}
+	operatorID := &GetCurrentUser(c).ID
 
 	transfer, err := h.settlementService.CreateTransfer(c.Request.Context(), req, operatorID)
 	if err != nil {
@@ -1708,6 +1477,11 @@ func (h *HTTPHandler) updateUserSplitConfig(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "ID de usuário inválido"})
+		return
+	}
+
+	if !canActOn(c, id) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "você só pode alterar a sua própria chave Pix e peso de rateio"})
 		return
 	}
 

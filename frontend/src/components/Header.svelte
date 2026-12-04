@@ -8,7 +8,6 @@
     Users,
     Store as StoreIcon,
     Plus,
-    RotateCcw,
     LogOut,
     Shield,
     User as UserIcon,
@@ -23,7 +22,6 @@
     pantryAlertCount?: number;
     onselectTab: (tab: TabId) => void;
     onopenPurchaseModal: () => void;
-    onresetDatabase: () => void;
   }
 
   interface NavTabItem {
@@ -36,7 +34,7 @@
     hasBadge?: boolean;
   }
 
-  let { activeTab, pantryAlertCount = 0, onselectTab, onopenPurchaseModal, onresetDatabase }: Props = $props();
+  let { activeTab, pantryAlertCount = 0, onselectTab, onopenPurchaseModal }: Props = $props();
 
   const navTabs: NavTabItem[] = [
     { id: 'dashboard', label: 'Preços', mobileLabel: 'Preços', title: 'Comparador de Preços', icon: BarChart3 },
@@ -113,17 +111,6 @@
           </div>
         {/if}
 
-        {#if auth.isAdmin}
-          <button
-            onclick={onresetDatabase}
-            class="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#1b2234] hover:border-rose-500/40 bg-[#0e131f] hover:bg-rose-500/10 text-slate-400 hover:text-rose-300 text-xs font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 whitespace-nowrap shrink-0"
-            title="Reiniciar banco de dados (exclusivo para administradores)"
-            aria-label="Reiniciar banco de dados"
-          >
-            <RotateCcw class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span class="hidden 2xl:inline">Zerar Dados</span>
-          </button>
-        {/if}
 
         <button
           onclick={() => onopenPurchaseModal()}

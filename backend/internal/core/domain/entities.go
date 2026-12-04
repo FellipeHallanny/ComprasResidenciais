@@ -14,6 +14,8 @@ var (
 	ErrPurchaseNotFound = errors.New("purchase not found")
 	ErrStoreNotFound    = errors.New("store not found")
 	ErrProductNotFound  = errors.New("product not found")
+	// ErrDuplicateFiscalKey: a mesma nota (chave de 44 dígitos) já foi lançada; lançar de novo cobraria em dobro no rateio
+	ErrDuplicateFiscalKey = errors.New("esta nota fiscal já foi registrada no sistema")
 )
 
 const (
@@ -139,6 +141,9 @@ func (item *PurchaseItem) NormalizeUnits() error {
 	if item.TotalPrice < 0 {
 		return errors.New("total_price cannot be negative")
 	}
+	if item.Discount < 0 {
+		return errors.New("discount cannot be negative")
+	}
 	if item.Quantity <= 0 {
 		item.Quantity = 1.0
 	}
@@ -162,8 +167,11 @@ func (item *PurchaseItem) NormalizeUnits() error {
 	case "ml", "mililitro":
 		baseMultiplier = 0.001
 		item.PackageUnit = "L"
-	case "un", "unidade", "und", "pct", "pacote", "cx", "caixa", "dz", "duzia":
+	case "un", "unidade", "und", "pct", "pacote", "cx", "caixa":
 		baseMultiplier = 1.0
+		item.PackageUnit = "un"
+	case "dz", "duzia", "dúzia":
+		baseMultiplier = 12.0 // preço por ovo/unidade, comparável com itens vendidos em "un"
 		item.PackageUnit = "un"
 	default:
 		baseMultiplier = 1.0
