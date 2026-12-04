@@ -40,7 +40,7 @@ func TestNoRouteHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("Browser request returns styled 404 HTML", func(t *testing.T) {
+	t.Run("Browser request also returns JSON 404", func(t *testing.T) {
 		router := gin.New()
 		h := &HTTPHandler{}
 		h.RegisterRoutes(router)
@@ -54,18 +54,8 @@ func TestNoRouteHandler(t *testing.T) {
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("esperado status 404, recebido %d", w.Code)
 		}
-
-		contentType := w.Header().Get("Content-Type")
-		if !strings.Contains(contentType, "text/html") {
-			t.Errorf("Content-Type esperado text/html, recebido %s", contentType)
-		}
-
-		bodyStr := w.Body.String()
-		if !strings.Contains(bodyStr, "Corredor Não Encontrado") {
-			t.Errorf("HTML não contém a mensagem 'Corredor Não Encontrado'")
-		}
-		if !strings.Contains(bodyStr, "/pagina-inexistente") {
-			t.Errorf("HTML não contém o caminho requisitado")
+		if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+			t.Errorf("Content-Type esperado application/json, recebido %s", ct)
 		}
 	})
 }

@@ -156,10 +156,17 @@ func (b *BotHandler) handleUpdate(ctx context.Context, update tgbotapi.Update) {
 			b.handleLink(ctx, chatID, userName, update.Message.CommandArguments())
 		case "status":
 			b.handleStatus(ctx, chatID)
-		case "resumo":
-			b.handleSummary(ctx, chatID)
-		case "rateio", "splitwise", "pix":
-			b.handleSettlement(ctx, chatID)
+		case "resumo", "rateio", "splitwise", "pix":
+			// Dados financeiros da casa: só para chats vinculados a um morador ativo
+			if user, err := b.userService.FindByTelegramChatID(ctx, chatID); err != nil || user == nil || user.IsBlocked {
+				b.reply(chatID, "⚠️ Conta não vinculada. Envie /vincular <codigo>.")
+				return
+			}
+			if update.Message.Command() == "resumo" {
+				b.handleSummary(ctx, chatID)
+			} else {
+				b.handleSettlement(ctx, chatID)
+			}
 		case "ajuda", "help":
 			b.handleHelp(chatID)
 		default:
@@ -175,8 +182,8 @@ func (b *BotHandler) handleUpdate(ctx context.Context, update tgbotapi.Update) {
 			"Para vincular:\n" +
 			"1. Acesse o sistema web na aba **Moradores**\n" +
 			"2. Clique em **Conectar Telegram** no seu usuário\n" +
-			"3. Copie o código de 6 dígitos e envie aqui:\n" +
-			"`/vincular <codigo>` (ex: `/vincular 123456`)"
+			"3. Copie o código de 8 caracteres e envie aqui:\n" +
+			"`/vincular <codigo>` (ex: `/vincular K7QX2M4D`)"
 		b.replyMarkdown(chatID, msg)
 		return
 	}
@@ -232,7 +239,7 @@ func (b *BotHandler) handleStart(chatID int64, username string) {
 func (b *BotHandler) handleLink(ctx context.Context, chatID int64, username string, args string) {
 	token := strings.TrimSpace(args)
 	if token == "" {
-		b.reply(chatID, "Por favor informe o código de 6 dígitos. Exemplo: /vincular 123456")
+		b.reply(chatID, "Por favor informe o código de 8 caracteres. Exemplo: /vincular K7QX2M4D")
 		return
 	}
 
@@ -390,6 +397,10 @@ func (b *BotHandler) handlePhoto(ctx context.Context, chatID int64, user *domain
 	}
 
 	purchase, err := b.purchaseService.ProcessReceiptFile(ctx, fileBytes, "image/jpeg")
+	if errors.Is(err, domain.ErrDuplicateFiscalKey) {
+		b.reply(chatID, "ℹ️ Esta nota fiscal já foi registrada. Nada foi lançado de novo.")
+		return
+	}
 	if err != nil {
 		log.Printf("[Telegram Bot] Erro ao processar nota via Gemini: %v", err)
 		b.reply(chatID, "❌ Não foi possível reconhecer os itens da nota. Verifique se a foto está nítida e bem iluminada.")
@@ -417,6 +428,10 @@ func (b *BotHandler) handleDocument(ctx context.Context, chatID int64, user *dom
 	}
 
 	purchase, err := b.purchaseService.ProcessReceiptFile(ctx, fileBytes, mime)
+	if errors.Is(err, domain.ErrDuplicateFiscalKey) {
+		b.reply(chatID, "ℹ️ Esta nota fiscal já foi registrada. Nada foi lançado de novo.")
+		return
+	}
 	if err != nil {
 		log.Printf("[Telegram Bot] Erro ao processar documento: %v", err)
 		b.reply(chatID, "❌ Não foi possível extrair os dados do documento. Certifique-se de que é um cupom legível.")
@@ -666,6 +681,13 @@ func (b *BotHandler) confirmDraftAction(ctx context.Context, chatID int64, messa
 }
 
 func (b *BotHandler) cancelDraftAction(ctx context.Context, chatID int64, messageID int, purchaseID uuid.UUID) {
+	// Botão antigo não pode apagar uma compra que já foi confirmada (pelo site, por exemplo)
+	if existing, err := b.purchaseService.GetPurchase(ctx, purchaseID); err == nil && existing.Status != domain.PurchaseStatusDraft {
+		b.pendingDrafts.Delete(chatID)
+		b.clearInlineKeyboard(chatID, messageID)
+		b.reply(chatID, "ℹ️ Esta compra já foi confirmada e não pode ser cancelada por aqui.")
+		return
+	}
 	if err := b.purchaseService.DeletePurchase(ctx, purchaseID); err != nil {
 		log.Printf("[Telegram Bot] Aviso ao excluir rascunho cancelado %s: %v", purchaseID, err)
 	}
@@ -707,11 +729,6 @@ func (b *BotHandler) handlePantryCallback(ctx context.Context, query *tgbotapi.C
 	targetID := parts[2]
 
 	switch action {
-	case "add":
-		b.replyMarkdown(chatID, "🛒 Item adicionado com sucesso à Lista de Compras da residência!")
-		edit := tgbotapi.NewEditMessageReplyMarkup(chatID, query.Message.MessageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
-		_, _ = b.bot.Send(edit)
-
 	case "postpone":
 		if b.pantryService != nil {
 			id, err := uuid.Parse(targetID)
@@ -770,7 +787,6 @@ func (b *BotHandler) SendPantryAlert(ctx context.Context, alert domain.PantryAle
 
 	keyboard := tgbotapi.NewInlineKeyboardMarkup(
 		tgbotapi.NewInlineKeyboardRow(
-			tgbotapi.NewInlineKeyboardButtonData("🛒 Adicionar à Lista", fmt.Sprintf("pantry:add:%s", alert.CanonicalProductID)),
 			tgbotapi.NewInlineKeyboardButtonData("🟢 Ainda temos", fmt.Sprintf("pantry:postpone:%s", alert.PantryItemID)),
 			tgbotapi.NewInlineKeyboardButtonData("🔴 Já acabou", fmt.Sprintf("pantry:empty:%s", alert.PantryItemID)),
 		),

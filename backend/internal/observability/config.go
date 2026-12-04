@@ -78,9 +78,10 @@ func LoadConfigFromEnv() *Config {
 		sampleRate = 0.2 // Amostragem padrão de 20% em produção para economia de custos
 	}
 
-	pprofEnabled := os.Getenv("PPROF_ENABLED") == "true" || environment == "development"
+	// Sem senha padrão: o dump de memória do pprof pode conter o JWT_SECRET, então só liga com PPROF_PASSWORD definido
 	pprofUser := cmp.Or(os.Getenv("PPROF_USER"), "admin")
-	pprofPassword := cmp.Or(os.Getenv("PPROF_PASSWORD"), "admin123")
+	pprofPassword := os.Getenv("PPROF_PASSWORD")
+	pprofEnabled := (os.Getenv("PPROF_ENABLED") == "true" || environment == "development") && pprofPassword != ""
 
 	return &Config{
 		ServiceName:     serviceName,

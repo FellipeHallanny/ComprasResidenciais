@@ -11,8 +11,8 @@ const docTemplate = `{
         "title": "{{.Title}}",
         "termsOfService": "http://swagger.io/terms/",
         "contact": {
-            "name": "Suporte Compras Residenciais",
-            "email": "contato@comprasresidenciais.local"
+            "name": "Suporte Pechincha",
+            "email": "contato@pechincha.app"
         },
         "license": {
             "name": "MIT",
@@ -23,63 +23,6 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
-        "/admin/reset-database": {
-            "post": {
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Efetua truncate nas tabelas de compras, itens, catálogo e lojas preservando os moradores e acessos (Requer ADMIN e payload de confirmação)",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Admin"
-                ],
-                "summary": "Reiniciar dados operacionais do banco de dados",
-                "parameters": [
-                    {
-                        "description": "Confirmação da operação",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/http.ResetDatabaseRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/http.MessageResponse"
-                        }
-                    },
-                    "400": {
-                        "description": "Confirmação inválida",
-                        "schema": {
-                            "$ref": "#/definitions/http.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "Requer ADMIN",
-                        "schema": {
-                            "$ref": "#/definitions/http.ErrorResponse"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/http.ErrorResponse"
-                        }
-                    }
-                }
-            }
-        },
         "/analytics/catalog-prices": {
             "get": {
                 "security": [
@@ -1232,14 +1175,14 @@ const docTemplate = `{
                 }
             }
         },
-        "/shopping-list/send-email": {
-            "post": {
+        "/purchases/{id}/shared": {
+            "patch": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "Envia o conteúdo da lista de compras gerada para o e-mail do morador",
+                "description": "Define se uma compra entra no rateio da residência (is_shared = true) ou se é 100% pessoal",
                 "consumes": [
                     "application/json"
                 ],
@@ -1247,17 +1190,24 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "ShoppingList"
+                    "Settlement"
                 ],
-                "summary": "Enviar lista de compras por e-mail",
+                "summary": "Alternar flag de compra compartilhada",
                 "parameters": [
                     {
-                        "description": "Dados para envio da lista",
+                        "type": "string",
+                        "description": "ID da Compra",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Status compartilhado",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/http.SendShoppingListEmailRequest"
+                            "$ref": "#/definitions/domain.TogglePurchaseSharedRequest"
                         }
                     }
                 ],
@@ -1270,6 +1220,128 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/settlements/balance": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retorna o balanço líquido acumulado da residência, cota justa por morador e transferências Pix sugeridas",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settlement"
+                ],
+                "summary": "Consultar balanço do rateio doméstico e Pix",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/domain.HouseholdBalanceView"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/settlements/transfers": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retorna as transferências recentes de conciliação financeira",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settlement"
+                ],
+                "summary": "Listar histórico de transferências",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Quantidade máxima (padrão 20)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/domain.SettlementTransfer"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Registra um pagamento efetuado (ex: via Pix) para liquidar o saldo devedor",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settlement"
+                ],
+                "summary": "Registrar transferência / pagamento entre moradores",
+                "parameters": [
+                    {
+                        "description": "Dados do pagamento",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.CreateTransferRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/domain.SettlementTransfer"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
@@ -1671,6 +1743,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/users/{id}/split-config": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Atualiza as preferências financeiras do morador (chave Pix, tipo, cidade e peso no rateio)",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Settlement"
+                ],
+                "summary": "Atualizar chave Pix e peso de rateio do morador",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "ID do Morador",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Configurações financeiras",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.UpdateUserSplitConfigRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/http.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/users/{id}/telegram": {
             "delete": {
                 "security": [
@@ -1948,6 +2072,39 @@ const docTemplate = `{
                 }
             }
         },
+        "domain.CreateTransferRequest": {
+            "type": "object",
+            "required": [
+                "amount",
+                "from_user_id",
+                "to_user_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "from_user_id": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "payment_method": {
+                    "description": "Default \"PIX\"",
+                    "type": "string"
+                },
+                "to_user_id": {
+                    "type": "string"
+                },
+                "transferred_at": {
+                    "description": "RFC3339 opcional",
+                    "type": "string"
+                },
+                "tx_id": {
+                    "type": "string"
+                }
+            }
+        },
         "domain.GlobalSummaryView": {
             "type": "object",
             "properties": {
@@ -1968,6 +2125,32 @@ const docTemplate = `{
                 },
                 "total_purchases": {
                     "type": "integer"
+                }
+            }
+        },
+        "domain.HouseholdBalanceView": {
+            "type": "object",
+            "properties": {
+                "recent_transfers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.SettlementTransfer"
+                    }
+                },
+                "suggested_transfers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.SuggestedTransfer"
+                    }
+                },
+                "total_shared_spent": {
+                    "type": "number"
+                },
+                "user_balances": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.UserBalanceDetail"
+                    }
                 }
             }
         },
@@ -2156,11 +2339,18 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "discount": {
+                    "description": "desconto no total da nota (R$)",
+                    "type": "number"
+                },
                 "fiscal_key": {
                     "type": "string"
                 },
                 "id": {
                     "type": "string"
+                },
+                "is_shared": {
+                    "type": "boolean"
                 },
                 "items": {
                     "type": "array",
@@ -2199,6 +2389,10 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "discount": {
+                    "description": "desconto aplicado ao item (R$)",
+                    "type": "number"
                 },
                 "id": {
                     "type": "string"
@@ -2301,6 +2495,48 @@ const docTemplate = `{
                 }
             }
         },
+        "domain.SettlementTransfer": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by_user_id": {
+                    "type": "string"
+                },
+                "from_user_id": {
+                    "type": "string"
+                },
+                "from_user_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "payment_method": {
+                    "description": "\"PIX\", \"DINHEIRO\", etc.",
+                    "type": "string"
+                },
+                "to_user_id": {
+                    "type": "string"
+                },
+                "to_user_name": {
+                    "type": "string"
+                },
+                "transferred_at": {
+                    "type": "string"
+                },
+                "tx_id": {
+                    "type": "string"
+                }
+            }
+        },
         "domain.SetupAdminRequest": {
             "type": "object",
             "required": [
@@ -2358,6 +2594,67 @@ const docTemplate = `{
                 }
             }
         },
+        "domain.SuggestedTransfer": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "from_user_id": {
+                    "type": "string"
+                },
+                "from_user_name": {
+                    "type": "string"
+                },
+                "pix_key": {
+                    "type": "string"
+                },
+                "pix_key_type": {
+                    "type": "string"
+                },
+                "pix_payload": {
+                    "type": "string"
+                },
+                "pix_qr_code_svg": {
+                    "type": "string"
+                },
+                "to_user_id": {
+                    "type": "string"
+                },
+                "to_user_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.TogglePurchaseSharedRequest": {
+            "type": "object",
+            "properties": {
+                "is_shared": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "domain.UpdateUserSplitConfigRequest": {
+            "type": "object",
+            "required": [
+                "split_weight"
+            ],
+            "properties": {
+                "pix_city": {
+                    "type": "string"
+                },
+                "pix_key": {
+                    "type": "string"
+                },
+                "pix_key_type": {
+                    "description": "CPF, EMAIL, PHONE, EVP",
+                    "type": "string"
+                },
+                "split_weight": {
+                    "type": "number"
+                }
+            }
+        },
         "domain.User": {
             "type": "object",
             "properties": {
@@ -2383,8 +2680,20 @@ const docTemplate = `{
                 "phone": {
                     "type": "string"
                 },
+                "pix_city": {
+                    "type": "string"
+                },
+                "pix_key": {
+                    "type": "string"
+                },
+                "pix_key_type": {
+                    "type": "string"
+                },
                 "role": {
                     "type": "string"
+                },
+                "split_weight": {
+                    "type": "number"
                 },
                 "telegram_chat_id": {
                     "type": "integer"
@@ -2394,6 +2703,49 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "description": "24 bytes",
+                    "type": "string"
+                }
+            }
+        },
+        "domain.UserBalanceDetail": {
+            "type": "object",
+            "properties": {
+                "current_balance": {
+                    "description": "Saldo líquido final (+ credor / - devedor)",
+                    "type": "number"
+                },
+                "fair_share": {
+                    "description": "Cota justa que este usuário deve assumir",
+                    "type": "number"
+                },
+                "net_transfers": {
+                    "description": "Saldo de transferências: enviadas (+) menos recebidas (-)",
+                    "type": "number"
+                },
+                "pix_city": {
+                    "type": "string"
+                },
+                "pix_key": {
+                    "type": "string"
+                },
+                "pix_key_type": {
+                    "type": "string"
+                },
+                "share_percentage": {
+                    "description": "Percentual efetivo da casa (ex: 50.0%)",
+                    "type": "number"
+                },
+                "split_weight": {
+                    "type": "number"
+                },
+                "total_paid": {
+                    "description": "Total em compras compartilhadas pagas pelo usuário",
+                    "type": "number"
+                },
+                "user_id": {
+                    "type": "string"
+                },
+                "user_name": {
                     "type": "string"
                 }
             }
@@ -2457,40 +2809,6 @@ const docTemplate = `{
                 "fiscal_key": {
                     "type": "string",
                     "example": "35240100000000000000650010000000011000000018"
-                }
-            }
-        },
-        "http.ResetDatabaseRequest": {
-            "type": "object",
-            "required": [
-                "confirm"
-            ],
-            "properties": {
-                "confirm": {
-                    "type": "string",
-                    "example": "CONFIRMAR_RESET"
-                }
-            }
-        },
-        "http.SendShoppingListEmailRequest": {
-            "type": "object",
-            "required": [
-                "content",
-                "subject",
-                "to_email"
-            ],
-            "properties": {
-                "content": {
-                    "type": "string",
-                    "example": "Itens recomendados:\n- Arroz Tipo 1\n- Feijão Carioca"
-                },
-                "subject": {
-                    "type": "string",
-                    "example": "Lista de Compras da Residência"
-                },
-                "to_email": {
-                    "type": "string",
-                    "example": "morador@email.com"
                 }
             }
         },
@@ -2584,8 +2902,8 @@ var SwaggerInfo = &swag.Spec{
 	Host:             "localhost:8080",
 	BasePath:         "/api/v1",
 	Schemes:          []string{},
-	Title:            "Compras Residenciais API",
-	Description:      "API RESTful para controle de compras residenciais inteligentes com IA Gemini Multimodal, busca semântica pgvector e integração com NFC-e SEFAZ.",
+	Title:            "Pechincha API",
+	Description:      "API RESTful do Pechincha — Inteligência e economia em compras residenciais com IA Gemini Multimodal, busca semântica pgvector e integração com NFC-e SEFAZ.",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

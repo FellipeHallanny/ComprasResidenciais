@@ -435,16 +435,19 @@ func (r *pantryRepo) MarkAlertSent(ctx context.Context, id uuid.UUID, alertedAt 
 }
 
 func (r *pantryRepo) GetProductPurchaseHistory(ctx context.Context, canonicalProductID uuid.UUID) ([]ports.ProductPurchasePoint, error) {
+	// Um ponto por COMPRA (não por item): duas marcas do mesmo produto na mesma nota
+	// não podem virar duas "reposições" nem dividir a quantidade da última compra.
 	query := `
-		SELECT 
+		SELECT
 			p.purchased_at,
-			pi.total_units,
-			pi.quantity,
-			pi.package_size,
-			pi.package_unit
+			SUM(pi.total_units),
+			SUM(pi.quantity),
+			MAX(pi.package_size),
+			MAX(pi.package_unit)
 		FROM purchase_items pi
 		JOIN purchases p ON p.id = pi.purchase_id
 		WHERE pi.canonical_product_id = $1 AND p.status = 'CONFIRMED'
+		GROUP BY p.id, p.purchased_at
 		ORDER BY p.purchased_at ASC;
 	`
 	rows, err := r.pool.Query(ctx, query, canonicalProductID)

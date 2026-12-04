@@ -112,7 +112,6 @@ ComprasResidenciais/
 │   │   │   └── sefaz/            # Fiscal invoice communication adapter
 │   │   ├── observability/        # slog, Prometheus, OTel tracing, and pprof
 │   │   └── config/               # Environment & configuration loading
-│   └── migrations/               # PostgreSQL schema & HNSW vector migrations
 ├── frontend/
 │   ├── src/
 │   │   ├── components/           # Svelte 5 components (Runes & snippets)
@@ -281,7 +280,7 @@ The built-in Telegram Bot allows household members to log purchases directly fro
 
 1. Obtain a bot token from [@BotFather](https://t.me/BotFather) and set `TELEGRAM_BOT_TOKEN` in `backend/.env`.
 2. Start the backend server.
-3. Open the web UI, navigate to **Moradores**, and click **Conectar Telegram** on your profile to generate a 6-digit link code.
+3. Open the web UI, navigate to **Moradores**, and click **Conectar Telegram** on your profile to generate an 8-character link code.
 4. Open your bot on Telegram and send:
    ```text
    /vincular 123456
@@ -328,7 +327,7 @@ The backend provides a RESTful HTTP API under `/api/v1`. The interactive Swagger
 | | `GET /api/v1/auth/me` | Fetch authenticated user profile |
 | **Users** | `GET /api/v1/users` | List active household residents |
 | | `POST /api/v1/users` | Create new resident |
-| | `POST /api/v1/users/:id/telegram-token` | Generate 6-digit Telegram linking code |
+| | `POST /api/v1/users/:id/telegram-token` | Generate 8-character Telegram linking code |
 | | `DELETE /api/v1/users/:id` | Delete or soft-block resident (Admin) |
 | **Stores** | `GET /api/v1/stores` | List registered stores with geolocation |
 | | `POST /api/v1/stores` | Create a new store record |
@@ -343,7 +342,6 @@ The backend provides a RESTful HTTP API under `/api/v1`. The interactive Swagger
 | | `GET /api/v1/analytics/price-comparison/:productId` | Cross-store normalized unit price comparison |
 | | `GET /api/v1/analytics/price-oscillation/:productId` | Month-period price oscillation curve |
 | | `GET /api/v1/analytics/summary` | Global monthly expenditures and store shares |
-| **Shopping** | `POST /api/v1/shopping-list/send-email` | Send optimized shopping list by email |
 
 ---
 

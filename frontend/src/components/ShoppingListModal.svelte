@@ -16,7 +16,6 @@
     Navigation
   } from '@lucide/svelte';
   import type { User, SelectedShoppingItem } from '../types';
-  import { api } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
 
   interface Props {
@@ -35,7 +34,6 @@
   let dispatchChannel = $state<'whatsapp' | 'email'>('whatsapp');
   let customPhone = $state('');
   let customEmail = $state('');
-  let isSending = $state(false);
   let feedbackMessage = $state('');
   let errorMessage = $state('');
   let copied = $state(false);
@@ -183,22 +181,11 @@
         errorMessage = 'Informe ou selecione o e-mail do morador destinatário.';
         return;
       }
-      isSending = true;
+      // O servidor não envia e-mails: abre o cliente de e-mail do morador já preenchido
       const subject = `🛒 Lista de Compras (${selectedItems.length} itens)`;
-      try {
-        await api.sendShoppingListEmail(customEmail.trim(), subject, text);
-        // Também abre o cliente de e-mail como fallback
-        const mailtoUrl = `mailto:${encodeURIComponent(customEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-        window.open(mailtoUrl, '_blank');
-        feedbackMessage = `Lista despachada com sucesso para ${customEmail}!`;
-      } catch (err: any) {
-        // Fallback direto via mailto
-        const mailtoUrl = `mailto:${encodeURIComponent(customEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
-        window.open(mailtoUrl, '_blank');
-        feedbackMessage = 'Cliente de e-mail aberto para envio!';
-      } finally {
-        isSending = false;
-      }
+      const mailtoUrl = `mailto:${encodeURIComponent(customEmail.trim())}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+      window.open(mailtoUrl, '_blank');
+      feedbackMessage = 'Cliente de e-mail aberto com a lista pronta para envio!';
     }
   }
 </script>
@@ -505,13 +492,10 @@
           <button
             type="button"
             onclick={handleSend}
-            disabled={isSending || selectedItems.length === 0}
+            disabled={selectedItems.length === 0}
             class="w-full sm:w-auto px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
           >
-            {#if isSending}
-              <div class="w-3.5 h-3.5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
-              <span>Despachando…</span>
-            {:else if dispatchChannel === 'whatsapp'}
+            {#if dispatchChannel === 'whatsapp'}
               <Phone class="w-3.5 h-3.5" aria-hidden="true" />
               <span>Abrir no WhatsApp</span>
               <ExternalLink class="w-3 h-3" aria-hidden="true" />

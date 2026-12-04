@@ -117,6 +117,29 @@ definitions:
       total_purchases:
         type: integer
     type: object
+  domain.CreateTransferRequest:
+    properties:
+      amount:
+        type: number
+      from_user_id:
+        type: string
+      notes:
+        type: string
+      payment_method:
+        description: Default "PIX"
+        type: string
+      to_user_id:
+        type: string
+      transferred_at:
+        description: RFC3339 opcional
+        type: string
+      tx_id:
+        type: string
+    required:
+    - amount
+    - from_user_id
+    - to_user_id
+    type: object
   domain.GlobalSummaryView:
     properties:
       current_month_total:
@@ -131,6 +154,23 @@ definitions:
         type: array
       total_purchases:
         type: integer
+    type: object
+  domain.HouseholdBalanceView:
+    properties:
+      recent_transfers:
+        items:
+          $ref: '#/definitions/domain.SettlementTransfer'
+        type: array
+      suggested_transfers:
+        items:
+          $ref: '#/definitions/domain.SuggestedTransfer'
+        type: array
+      total_shared_spent:
+        type: number
+      user_balances:
+        items:
+          $ref: '#/definitions/domain.UserBalanceDetail'
+        type: array
     type: object
   domain.LoginRequest:
     properties:
@@ -256,10 +296,15 @@ definitions:
     properties:
       created_at:
         type: string
+      discount:
+        description: desconto no total da nota (R$)
+        type: number
       fiscal_key:
         type: string
       id:
         type: string
+      is_shared:
+        type: boolean
       items:
         items:
           $ref: '#/definitions/domain.PurchaseItem'
@@ -285,6 +330,9 @@ definitions:
         type: string
       created_at:
         type: string
+      discount:
+        description: desconto aplicado ao item (R$)
+        type: number
       id:
         type: string
       normalized_price:
@@ -358,6 +406,34 @@ definitions:
       total_price:
         type: number
     type: object
+  domain.SettlementTransfer:
+    properties:
+      amount:
+        type: number
+      created_at:
+        type: string
+      created_by_user_id:
+        type: string
+      from_user_id:
+        type: string
+      from_user_name:
+        type: string
+      id:
+        type: string
+      notes:
+        type: string
+      payment_method:
+        description: '"PIX", "DINHEIRO", etc.'
+        type: string
+      to_user_id:
+        type: string
+      to_user_name:
+        type: string
+      transferred_at:
+        type: string
+      tx_id:
+        type: string
+    type: object
   domain.SetupAdminRequest:
     properties:
       email:
@@ -396,6 +472,46 @@ definitions:
       total_spent:
         type: number
     type: object
+  domain.SuggestedTransfer:
+    properties:
+      amount:
+        type: number
+      from_user_id:
+        type: string
+      from_user_name:
+        type: string
+      pix_key:
+        type: string
+      pix_key_type:
+        type: string
+      pix_payload:
+        type: string
+      pix_qr_code_svg:
+        type: string
+      to_user_id:
+        type: string
+      to_user_name:
+        type: string
+    type: object
+  domain.TogglePurchaseSharedRequest:
+    properties:
+      is_shared:
+        type: boolean
+    type: object
+  domain.UpdateUserSplitConfigRequest:
+    properties:
+      pix_city:
+        type: string
+      pix_key:
+        type: string
+      pix_key_type:
+        description: CPF, EMAIL, PHONE, EVP
+        type: string
+      split_weight:
+        type: number
+    required:
+    - split_weight
+    type: object
   domain.User:
     properties:
       created_at:
@@ -414,14 +530,52 @@ definitions:
         type: string
       phone:
         type: string
+      pix_city:
+        type: string
+      pix_key:
+        type: string
+      pix_key_type:
+        type: string
       role:
         type: string
+      split_weight:
+        type: number
       telegram_chat_id:
         type: integer
       telegram_username:
         type: string
       updated_at:
         description: 24 bytes
+        type: string
+    type: object
+  domain.UserBalanceDetail:
+    properties:
+      current_balance:
+        description: Saldo líquido final (+ credor / - devedor)
+        type: number
+      fair_share:
+        description: Cota justa que este usuário deve assumir
+        type: number
+      net_transfers:
+        description: 'Saldo de transferências: enviadas (+) menos recebidas (-)'
+        type: number
+      pix_city:
+        type: string
+      pix_key:
+        type: string
+      pix_key_type:
+        type: string
+      share_percentage:
+        description: 'Percentual efetivo da casa (ex: 50.0%)'
+        type: number
+      split_weight:
+        type: number
+      total_paid:
+        description: Total em compras compartilhadas pagas pelo usuário
+        type: number
+      user_id:
+        type: string
+      user_name:
         type: string
     type: object
   http.CreateUserRequest:
@@ -466,33 +620,6 @@ definitions:
         type: string
     required:
     - fiscal_key
-    type: object
-  http.ResetDatabaseRequest:
-    properties:
-      confirm:
-        example: CONFIRMAR_RESET
-        type: string
-    required:
-    - confirm
-    type: object
-  http.SendShoppingListEmailRequest:
-    properties:
-      content:
-        example: |-
-          Itens recomendados:
-          - Arroz Tipo 1
-          - Feijão Carioca
-        type: string
-      subject:
-        example: Lista de Compras da Residência
-        type: string
-      to_email:
-        example: morador@email.com
-        type: string
-    required:
-    - content
-    - subject
-    - to_email
     type: object
   http.StoreRequest:
     properties:
@@ -548,54 +675,17 @@ definitions:
 host: localhost:8080
 info:
   contact:
-    email: contato@comprasresidenciais.local
-    name: Suporte Compras Residenciais
-  description: API RESTful para controle de compras residenciais inteligentes com
-    IA Gemini Multimodal, busca semântica pgvector e integração com NFC-e SEFAZ.
+    email: contato@pechincha.app
+    name: Suporte Pechincha
+  description: API RESTful do Pechincha — Inteligência e economia em compras residenciais
+    com IA Gemini Multimodal, busca semântica pgvector e integração com NFC-e SEFAZ.
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
   termsOfService: http://swagger.io/terms/
-  title: Compras Residenciais API
+  title: Pechincha API
   version: "1.0"
 paths:
-  /admin/reset-database:
-    post:
-      consumes:
-      - application/json
-      description: Efetua truncate nas tabelas de compras, itens, catálogo e lojas
-        preservando os moradores e acessos (Requer ADMIN e payload de confirmação)
-      parameters:
-      - description: Confirmação da operação
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/http.ResetDatabaseRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/http.MessageResponse'
-        "400":
-          description: Confirmação inválida
-          schema:
-            $ref: '#/definitions/http.ErrorResponse'
-        "403":
-          description: Requer ADMIN
-          schema:
-            $ref: '#/definitions/http.ErrorResponse'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/http.ErrorResponse'
-      security:
-      - BearerAuth: []
-      summary: Reiniciar dados operacionais do banco de dados
-      tags:
-      - Admin
   /analytics/catalog-prices:
     get:
       description: Retorna todos os produtos canônicos com menor preço unitário registrado
@@ -1251,6 +1341,40 @@ paths:
       summary: Excluir item da compra
       tags:
       - Purchases
+  /purchases/{id}/shared:
+    patch:
+      consumes:
+      - application/json
+      description: Define se uma compra entra no rateio da residência (is_shared =
+        true) ou se é 100% pessoal
+      parameters:
+      - description: ID da Compra
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Status compartilhado
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/domain.TogglePurchaseSharedRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Alternar flag de compra compartilhada
+      tags:
+      - Settlement
   /purchases/manual:
     post:
       consumes:
@@ -1350,34 +1474,84 @@ paths:
       summary: Processar cupom fiscal com IA Gemini Vision
       tags:
       - Purchases
-  /shopping-list/send-email:
-    post:
-      consumes:
-      - application/json
-      description: Envia o conteúdo da lista de compras gerada para o e-mail do morador
-      parameters:
-      - description: Dados para envio da lista
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/http.SendShoppingListEmailRequest'
+  /settlements/balance:
+    get:
+      description: Retorna o balanço líquido acumulado da residência, cota justa por
+        morador e transferências Pix sugeridas
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/http.MessageResponse'
-        "400":
-          description: Bad Request
+            $ref: '#/definitions/domain.HouseholdBalanceView'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/http.ErrorResponse'
       security:
       - BearerAuth: []
-      summary: Enviar lista de compras por e-mail
+      summary: Consultar balanço do rateio doméstico e Pix
       tags:
-      - ShoppingList
+      - Settlement
+  /settlements/transfers:
+    get:
+      description: Retorna as transferências recentes de conciliação financeira
+      parameters:
+      - description: Quantidade máxima (padrão 20)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/domain.SettlementTransfer'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Listar histórico de transferências
+      tags:
+      - Settlement
+    post:
+      consumes:
+      - application/json
+      description: 'Registra um pagamento efetuado (ex: via Pix) para liquidar o saldo
+        devedor'
+      parameters:
+      - description: Dados do pagamento
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/domain.CreateTransferRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/domain.SettlementTransfer'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Registrar transferência / pagamento entre moradores
+      tags:
+      - Settlement
   /stores:
     get:
       description: Retorna todos os estabelecimentos comerciais e supermercados cadastrados
@@ -1631,6 +1805,40 @@ paths:
       summary: Atualizar dados do morador
       tags:
       - Users
+  /users/{id}/split-config:
+    patch:
+      consumes:
+      - application/json
+      description: Atualiza as preferências financeiras do morador (chave Pix, tipo,
+        cidade e peso no rateio)
+      parameters:
+      - description: ID do Morador
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Configurações financeiras
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/domain.UpdateUserSplitConfigRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Atualizar chave Pix e peso de rateio do morador
+      tags:
+      - Settlement
   /users/{id}/telegram:
     delete:
       description: Remove a vinculação do Telegram da conta do morador

@@ -14,6 +14,7 @@ import (
 	"ComprasResidenciais/internal/core/ports"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"golang.org/x/time/rate"
 )
 
@@ -87,6 +88,12 @@ func GetCurrentUser(c *gin.Context) *domain.User {
 		return nil
 	}
 	return user
+}
+
+// canActOn diz se o usuário logado pode agir sobre o morador id: o admin sobre todos, o morador só sobre si mesmo.
+func canActOn(c *gin.Context, id uuid.UUID) bool {
+	user := GetCurrentUser(c)
+	return user != nil && (user.Role == domain.UserRoleAdmin || user.ID == id)
 }
 
 // SecurityHeadersMiddleware adiciona headers de proteção contra clickjacking, MIME sniffing e XSS
