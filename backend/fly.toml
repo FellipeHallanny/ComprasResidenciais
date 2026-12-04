@@ -1,7 +1,8 @@
 # Uso pessoal: uma única máquina sempre ligada (o bot do Telegram usa long polling,
 # o scheduler de alertas roda em memória e as migrações rodam na subida).
 app = "pechincha-api"
-primary_region = "gru"
+# Perto do Supabase (us-west-2): cada request faz várias queries, então a API fica junto do banco
+primary_region = "sjc"
 
 [build]
 
