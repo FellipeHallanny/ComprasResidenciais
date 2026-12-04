@@ -1,0 +1,9 @@
+.env
+.env.*
+*.exe
+*.log
+bin/
+tmp/
+node_modules/
+*.postman_collection.json
+docker-compose.yml

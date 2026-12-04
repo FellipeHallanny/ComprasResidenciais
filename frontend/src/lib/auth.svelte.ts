@@ -1,5 +1,7 @@
 ﻿import type { User, LoginResponse, AuthStatusResponse } from '../types';
 
+// Em produção o frontend (Pages) e a API (Fly) ficam em domínios diferentes
+export const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
 const TOKEN_KEY = 'compras_residenciais_jwt';
 
 class AuthState {
@@ -27,7 +29,7 @@ class AuthState {
     this.isLoading = true;
     try {
       // 1. Verifica status geral de setup do sistema
-      const statusRes = await fetch('/api/v1/auth/status');
+      const statusRes = await fetch(`${API_BASE}/auth/status`);
       if (statusRes.ok) {
         const data: AuthStatusResponse = await statusRes.json();
         this.hasAdmin = data.has_admin;
@@ -35,7 +37,7 @@ class AuthState {
 
       // 2. Se há token no storage, valida e recupera perfil atual
       if (this.token) {
-        const meRes = await fetch('/api/v1/auth/me', {
+        const meRes = await fetch(`${API_BASE}/auth/me`, {
           headers: {
             Authorization: `Bearer ${this.token}`,
           },
@@ -55,7 +57,7 @@ class AuthState {
   }
 
   async login(email: string, password: string): Promise<User> {
-    const res = await fetch('/api/v1/auth/login', {
+    const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -79,7 +81,7 @@ class AuthState {
   }
 
   async setupInitialAdmin(name: string, email: string, password: string): Promise<User> {
-    const res = await fetch('/api/v1/auth/setup-admin', {
+    const res = await fetch(`${API_BASE}/auth/setup-admin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, email, password }),
