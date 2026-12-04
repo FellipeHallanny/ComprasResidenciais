@@ -1,0 +1,23 @@
+# Monitoramento de produção: se um passo falhar, o GitHub envia e-mail de "workflow failed".
+# shortcut: o GitHub desativa workflows agendados após 60 dias sem atividade no repo e o cron pode
+# atrasar alguns minutos; se isso incomodar, trocar por UptimeRobot/Better Stack.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: API (Fly.io)
+        run: curl -fsS --retry 3 --retry-delay 10 --retry-all-errors --max-time 15 https://pechincha-api.fly.dev/api/v1/health
+      - name: Banco (Supabase, via API)
+        run: curl -fsS --retry 3 --retry-delay 10 --retry-all-errors --max-time 15 https://pechincha-api.fly.dev/api/v1/auth/status
+      - name: Frontend (Cloudflare Pages)
+        run: curl -fsS --retry 3 --retry-delay 10 --retry-all-errors --max-time 15 -o /dev/null https://pechincha-as2.pages.dev/
