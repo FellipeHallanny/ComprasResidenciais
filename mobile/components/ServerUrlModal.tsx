@@ -9,11 +9,21 @@ import {
   Alert,
 } from 'react-native';
 import { Server, X } from 'lucide-react-native';
+import * as Updates from 'expo-updates';
 import { useAuth } from '../contexts/auth';
 
 interface Props {
   visible: boolean;
   onClose: () => void;
+}
+
+// Mostra qual JS está rodando: o do APK (embutido) ou um update OTA, para conferir com o painel do EAS.
+function updateLabel(): string {
+  if (!Updates.isEnabled) return 'desenvolvimento (sem OTA)';
+  const origin = Updates.isEmbeddedLaunch
+    ? 'código do APK'
+    : `update ${Updates.updateId?.slice(0, 8)} de ${Updates.createdAt?.toLocaleString('pt-BR') ?? '?'}`;
+  return `canal ${Updates.channel ?? '?'} · runtime ${Updates.runtimeVersion ?? '?'} · ${origin}`;
 }
 
 export function ServerUrlModal({ visible, onClose }: Props) {
@@ -116,6 +126,10 @@ export function ServerUrlModal({ visible, onClose }: Props) {
               </TouchableOpacity>
             </View>
           </View>
+
+          <Text selectable className="text-slate-500 text-[10px] font-mono mt-4 text-center">
+            {updateLabel()}
+          </Text>
         </View>
       </View>
     </Modal>
