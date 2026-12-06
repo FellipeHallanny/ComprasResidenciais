@@ -137,10 +137,31 @@ npm test
 
 Use **Expo Application Services (EAS)** to build cloud-signed Android (`APK` / `AAB`) and iOS (`IPA`) binaries:
 
+`eas.json` already defines two profiles, both pointing `EXPO_PUBLIC_API_URL` at the Fly.io API:
+
+- `preview`: internal-distribution APK (install link/QR), channel `preview`.
+- `production`: store build (AAB/IPA) with auto-incremented build number, channel `production`.
+
+One-time setup (links the project to your Expo account and adds `extra.eas.projectId` and `updates.url` to `app.json`):
+
 ```bash
 npm install -g eas-cli
 eas login
-eas build:configure
-eas build -p android --profile preview
-eas build --platform all
+eas init
+eas update:configure
 ```
+
+Build:
+
+```bash
+eas build -p android --profile preview
+eas build -p all --profile production
+```
+
+OTA updates (JS/asset changes only; native changes such as new plugins or permissions need a new build). `eas update` bundles locally, so set the API URL in the shell, otherwise the update ships with an empty URL:
+
+```powershell
+$env:EXPO_PUBLIC_API_URL = "https://pechincha-api.fly.dev/api/v1"; eas update --channel preview --message "..."
+```
+
+Bump `version` in `app.json` after any native change: `runtimeVersion` follows the app version, so old builds stop receiving updates they cannot run.

@@ -21,7 +21,7 @@ Itens adiados durante o deploy (Fly.io `sjc` + Cloudflare Pages + Supabase `us-w
 
 ## App mobile (Expo) — Fase 5 adiada
 
-- [ ] **Publicar o app para produção**: adiado porque o app precisa de vários ajustes antes. Quando retomar: build `preview` no EAS (APK de distribuição interna) com `EXPO_PUBLIC_API_URL=https://pechincha-api.fly.dev/api/v1`. Para testar antes disso, a tela de URL customizada do app (`storage.getCustomApiUrl`) já aceita a URL do Fly. Apps nativos não enviam `Origin`, então o CORS não deve bloquear.
+- [ ] **Publicar o app para produção**: adiado porque o app precisa de vários ajustes antes. Quando retomar: `eas.json` e `expo-updates` já estão configurados; falta `eas init` + `eas update:configure` (conta Expo) e `eas build -p android --profile preview`. Para testar antes disso, a tela de URL customizada do app (`storage.getCustomApiUrl`) já aceita a URL do Fly. Apps nativos não enviam `Origin`, então o CORS não deve bloquear.
 
 ## Banco (Supabase)
 

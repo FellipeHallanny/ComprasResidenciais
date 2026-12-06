@@ -8,6 +8,9 @@
     "scheme": "pechincha",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
@@ -28,8 +31,11 @@
       },
       "package": "com.pechincha.app",
       "permissions": [
-        "CAMERA",
-        "RECORD_AUDIO"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]
     },
     "plugins": [
@@ -50,6 +56,20 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "30b33b1e-0bc2-4735-9d2e-1ce0865f0bf9"
+      }
+    },
+    "owner": "fellipehallanny",
+    "updates": {
+      "url": "https://u.expo.dev/30b33b1e-0bc2-4735-9d2e-1ce0865f0bf9"
     }
   }
 }
