@@ -137,12 +137,13 @@ npm test
 
 Use **Expo Application Services (EAS)** to build cloud-signed Android (`APK` / `AAB`) and iOS (`IPA`) binaries:
 
-`eas.json` already defines two profiles, both pointing `EXPO_PUBLIC_API_URL` at the Fly.io API:
+`eas.json` defines three profiles:
 
-- `preview`: internal-distribution APK (install link/QR), channel `preview`.
-- `production`: store build (AAB/IPA) with auto-incremented build number, channel `production`.
+- `development`: dev client APK/IPA (internal distribution, channel `development`). Install once, then run `npx expo start` and open the project in it; the API URL is auto-detected from the Metro host as in Expo Go.
+- `preview`: internal-distribution APK (install link/QR), channel `preview`, `EXPO_PUBLIC_API_URL` pointing at the Fly.io API.
+- `production`: store build (AAB/IPA) with auto-incremented build number, channel `production`, same API URL.
 
-One-time setup (links the project to your Expo account and adds `extra.eas.projectId` and `updates.url` to `app.json`):
+One-time setup (links the project to your Expo account and adds `extra.eas.projectId` and `updates.url` to `app.json`; already done for this repo):
 
 ```bash
 npm install -g eas-cli
@@ -154,14 +155,25 @@ eas update:configure
 Build:
 
 ```bash
+eas build -p android --profile development
 eas build -p android --profile preview
 eas build -p all --profile production
 ```
 
-OTA updates (JS/asset changes only; native changes such as new plugins or permissions need a new build). `eas update` bundles locally, so set the API URL in the shell, otherwise the update ships with an empty URL:
+### OTA updates (EAS Update)
+
+Only JS/asset changes go over the air; native changes (new plugins or permissions) need a new build.
+
+**CI**: `.github/workflows/mobile-update.yml` publishes to the `preview` channel on every push to `master` that touches `mobile/` (manual runs can pick `production`). It type-checks, runs the tests, exports the bundle with the API URL, checks the URL is in it, then publishes. Needs the repository secret `EXPO_TOKEN` (create it at expo.dev/settings/access-tokens).
+
+**Manually**: SDK 55+ requires `--environment` on `eas update`, and with it local `.env` files are ignored. Do what CI does: export with the URL in the shell, then publish the exported bundle:
 
 ```powershell
-$env:EXPO_PUBLIC_API_URL = "https://pechincha-api.fly.dev/api/v1"; eas update --channel preview --message "..."
+$env:EXPO_PUBLIC_API_URL = "https://pechincha-api.fly.dev/api/v1"; npx expo export --platform android --platform ios
+```
+
+```powershell
+eas update --skip-bundler --channel preview --environment preview --message "..."
 ```
 
 Bump `version` in `app.json` after any native change: `runtimeVersion` follows the app version, so old builds stop receiving updates they cannot run.

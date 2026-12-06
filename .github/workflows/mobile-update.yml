@@ -1,0 +1,63 @@
+# Publica uma atualização OTA (EAS Update) do app mobile a cada push em master que mexa em mobile/.
+# Requer o secret EXPO_TOKEN (expo.dev/settings/access-tokens). Mudança nativa (plugin, permissão)
+# não chega por OTA: suba "version" no app.json e gere um build novo.
+name: Mobile OTA update
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-update.yml"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Canal EAS
+        type: choice
+        options: [preview, production]
+        default: preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      CHANNEL: ${{ inputs.channel || 'preview' }}
+      EXPO_PUBLIC_API_URL: https://pechincha-api.fly.dev/api/v1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+      # Gera o bundle aqui (com a URL da API no ambiente) e confere antes de publicar:
+      # sem a URL embutida, o app abriria pedindo o endereço do servidor.
+      - run: npx expo export --platform android --platform ios
+      - run: grep -rqF "$EXPO_PUBLIC_API_URL" dist/_expo/static/js
+
+      - run: >-
+          eas update --skip-bundler --non-interactive
+          --channel "$CHANNEL" --environment "$CHANNEL"
+          --message "$(git log -1 --pretty=%s)"
