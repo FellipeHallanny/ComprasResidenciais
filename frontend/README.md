@@ -13,10 +13,10 @@
   <p>
     <a href="#overview">Overview</a> •
     <a href="#features">Features</a> •
-    <a href="#component-structure">Component Structure</a> •
+    <a href="#project-structure">Project Structure</a> •
     <a href="#development-scripts">Development Scripts</a> •
     <a href="#mobile-testing-with-https">Mobile Testing</a> •
-    <a href="#api-proxy-configuration">API Proxy</a>
+    <a href="#api-configuration--deployment">API & Deployment</a>
   </p>
 </div>
 
@@ -24,51 +24,67 @@
 
 ## Overview
 
-The frontend is a single-page application (SPA) providing a responsive and modern interface for managing household purchases, reviewing unit-normalized prices, analyzing price trends, generating store-optimized shopping lists, and linking external channels like Telegram.
+The web frontend is a dark-first single-page application (SPA) organized around six core workspaces—**Preços** (Prices), **Compras** (Purchases), **Despensa** (Pantry), **Lista de Compras** (Shopping List), **Racha da Casa** (Expense Split & Residents), and **Lojas** (Stores)—plus a dedicated 404 fallback view.
 
-The application leverages **Svelte 5 Runes** (`$state`, `$derived`, `$props`, `$effect`, snippets) for state management and DOM reactivity, styled with **Tailwind CSS v4** and rendered with **Lucide** icons.
+It uses **Svelte 5 Runes** (`$state`, `$derived`, `$props`, `$effect`) for reactive state management, **Tailwind CSS v4** for styling, **Lucide** icons, **Leaflet** for store geolocation, and `qrcode` / `html5-qrcode` for Pix and NFC-e QR workflows.
 
 ---
 
 ## Features
 
-- **Reactive Purchase Capture**: Upload receipt photos or PDFs, review AI-extracted line items, edit quantities, adjust package sizes, and confirm purchases in an interactive modal.
-- **Mobile QR Code Camera Scanner**: Scan Brazilian NFC-e QR codes straight from physical paper receipts using `html5-qrcode`.
-- **Unit Price Normalization UI**: View prices standardized into R$/kg, R$/L, or R$/unit for transparent comparisons.
-- **Price Oscillation Graphs**: Visualize how commodity prices fluctuate across the 4 monthly periods (days 1–7, 8–14, 15–21, 22–31).
-- **Interactive Store Map**: Geolocation selection for stores using Leaflet maps with custom pin drops and address auto-fill.
-- **Smart Shopping List**: Plan pending household items, visualize store-specific groupings for optimal route planning, and send formatted lists via email.
-- **Resident Administration & Telegram Pairing**: Manage household members, inspect spend shares, soft-block departed residents, and generate 6-digit verification codes to link mobile Telegram accounts.
-- **Session & Role Security**: Integrated JWT authentication with auto-redirects and role-based permissions (Member vs. Admin actions).
+- **Price Comparator & Analytics**: Semantic product search, cross-store unit price normalization (`R$/kg`, `R$/L`, `R$/unit`), savings opportunity cards, 4-cycle monthly price oscillation charts, and global monthly KPIs.
+- **Multimodal Purchase Capture & Review**: Upload receipt images or PDFs for Gemini extraction, scan Brazilian NFC-e QR codes via live camera (`html5-qrcode`), or log manual purchases with item/receipt discounts, timezone-safe dates, and shared-expense flags (`is_shared`).
+- **Smart Pantry (`Despensa`)**: Live low-stock/out-of-stock alert badge in the navigation bar, estimated days remaining per product, manual status overrides, monitoring toggles, and on-demand recalculation.
+- **Smart Shopping List (`Lista de Compras`)**: Group items by cheapest retailer using catalog prices and pantry alerts, with quick-add support and formatted email export.
+- **Household Split & Pix (`Racha da Casa`)**: SplitWise-style net balance dashboard, resident split-weight and Pix key configuration, accessible SVG Pix QR Codes (*Pix Copia e Cola*), transfer logging, and 8-character Telegram account pairing.
+- **Store Directory & Lookups (`Lojas`)**: Automatic Brazilian CNPJ (OpenCNPJ) and CEP (ViaCEP) autofill paired with an interactive Leaflet coordinate picker.
+- **Auth, Accessibility & SEO**: JWT session management with initial admin bootstrap and role-based actions (Member vs. Admin), accessible alt texts and ARIA landmarks, custom `NotFoundView`, Open Graph / Twitter Card metadata (`og-image.png`), `robots.txt`, and `sitemap.xml`.
 
 ---
 
-## Component Structure
+## Project Structure
 
-```
-frontend/src/
-├── components/
-│   ├── Header.svelte                # Navigation bar, user profile, and global KPIs
-│   ├── LoginView.svelte             # JWT login & initial administrator setup
-│   ├── PurchaseList.svelte          # Purchase list, item breakdown, and filters
-│   ├── PurchaseModal.svelte         # Receipt upload, manual entry & item editing
-│   ├── QrCodeScannerModal.svelte    # Live camera NFC-e QR code reader
-│   ├── ProductSearch.svelte         # Semantic search input with autocomplete
-│   ├── ProductHistoryTable.svelte   # Historical purchase records for a product
-│   ├── OpportunityCard.svelte       # Store savings recommendations
-│   ├── PriceOscillationChart.svelte # Monthly 4-period price curve visualization
-│   ├── StoresView.svelte            # Store directory and address management
-│   ├── LocationPickerModal.svelte   # Leaflet map picker for store coordinates
-│   ├── ShoppingListView.svelte      # Store-grouped shopping list dashboard
-│   ├── ShoppingListModal.svelte     # Quick-add modal for shopping list items
-│   ├── HouseholdUsers.svelte        # Resident management & Telegram pairing
-│   └── GlobalSummary.svelte         # Monthly spend summary & store metrics
-├── lib/
-│   └── api.ts                       # Typed HTTP client & API abstraction
-├── App.svelte                       # Main layout and tab routing
-├── types.ts                         # Domain TypeScript interfaces
-├── app.css                          # Tailwind CSS v4 entrypoint
-└── main.ts                          # Svelte 5 application mounting point
+```text
+frontend/
+├── public/
+│   ├── favicon.svg                  # Pechincha SVG brand mark
+│   ├── og-image.png                 # Social sharing Open Graph / Twitter Card image
+│   ├── robots.txt                   # Search engine & AI crawler rules
+│   └── sitemap.xml                  # Public route sitemap
+├── src/
+│   ├── components/
+│   │   ├── Header.svelte            # Navigation tabs, pantry alert badge & session menu
+│   │   ├── LoginView.svelte         # JWT login & initial administrator bootstrap
+│   │   ├── NotFoundView.svelte      # Custom 404 view for unknown paths
+│   │   ├── GlobalSummary.svelte     # Monthly spend KPIs & store breakdown
+│   │   ├── ProductSearch.svelte     # Semantic catalog search with autocomplete
+│   │   ├── OpportunityCard.svelte   # Best-store & savings opportunity highlight
+│   │   ├── PriceOscillationChart.svelte # 4-period monthly price curve
+│   │   ├── ProductHistoryTable.svelte   # Historical purchases for a canonical product
+│   │   ├── PurchaseList.svelte      # Purchase history, discounts, shared toggle & admin actions
+│   │   ├── PurchaseModal.svelte     # Receipt upload, manual entry, discounts & draft editing
+│   │   ├── QrCodeScannerModal.svelte    # Live camera NFC-e QR code scanner
+│   │   ├── PantryView.svelte        # Smart pantry status, overrides & recalculation
+│   │   ├── ShoppingListView.svelte  # Store-grouped shopping list dashboard
+│   │   ├── ShoppingListModal.svelte # Quick-add shopping list modal
+│   │   ├── SettlementView.svelte    # Household split balance, Pix QR SVGs & transfers
+│   │   ├── HouseholdUsers.svelte    # Resident management, split config & Telegram pairing
+│   │   ├── StoresView.svelte        # Store directory with CNPJ/CEP autofill
+│   │   └── LocationPickerModal.svelte   # Leaflet map coordinate picker
+│   ├── lib/
+│   │   ├── api.ts                   # Typed HTTP client for /api/v1 endpoints
+│   │   ├── auth.svelte.ts           # Reactive Svelte 5 JWT auth store & API_BASE resolution
+│   │   ├── cnpj.ts                  # CNPJ formatting & validation helpers
+│   │   ├── cep.ts                   # CEP formatting & lookup helpers
+│   │   ├── date.ts                  # Timezone-safe purchase date formatting & normalization
+│   │   ├── nfce.ts                  # 44-digit NFC-e key extraction & validation
+│   │   └── qrcode.ts                # Accessible SVG QR code renderer for Pix BR Codes
+│   ├── App.svelte                   # Root layout, client-side routing & data orchestration
+│   ├── types.ts                     # Domain TypeScript interfaces
+│   ├── app.css                      # Tailwind CSS v4 entrypoint
+│   └── main.ts                      # Application mount point
+├── index.html                       # Document metadata, Open Graph & Twitter Card tags
+└── vite.config.ts                   # Vite 8 config with /api reverse proxy & optional SSL
 ```
 
 ---
@@ -77,41 +93,39 @@ frontend/src/
 
 | Command | Description |
 | :--- | :--- |
-| `npm run dev` | Starts the local Vite development server on `http://localhost:5173`. |
-| `npm run dev:https` | Starts the development server with local SSL certificate via `@vitejs/plugin-basic-ssl`. |
-| `npm run check` | Runs Svelte diagnostic checking (`svelte-check`) and TypeScript verification. |
-| `npm run build` | Compiles the production bundle to `frontend/dist/`. |
-| `npm run preview` | Locally previews the production build. |
+| `npm run dev` | Starts the Vite dev server on `http://localhost:5173` (accessible on LAN via `host: true`). |
+| `npm run dev:https` | Starts the dev server with a self-signed local SSL certificate (`@vitejs/plugin-basic-ssl`). |
+| `npm run check` | Runs `svelte-check --tsconfig ./tsconfig.app.json` and Node TypeScript verification. |
+| `npm run build` | Builds the production bundle to `frontend/dist/`. |
+| `npm run preview` | Locally previews the compiled production bundle. |
 
 ---
 
 ## Mobile Testing with HTTPS
 
-When testing camera-based features (such as scanning NFC-e QR codes from paper receipts) from a physical mobile device on your local Wi-Fi, run:
+To test camera-based NFC-e QR scanning from a physical smartphone on your local network:
 
 ```bash
 npm run dev:https -- --host
 ```
 
 > [!IMPORTANT]
-> Modern mobile browsers (iOS Safari, Android Chrome) restrict camera hardware access (`navigator.mediaDevices.getUserMedia`) strictly to secure contexts (`localhost` or `https://`). The `dev:https` script generates a self-signed development certificate to allow camera permissions across LAN devices.
+> Mobile browsers (iOS Safari, Android Chrome) restrict `navigator.mediaDevices.getUserMedia` to secure contexts (`localhost` or `https://`). The `dev:https` script provisions a local self-signed certificate so LAN devices can access the camera.
 
 ---
 
-## API Proxy Configuration
+## API Configuration & Deployment
 
-The Vite development server is configured in `vite.config.ts` to automatically proxy all requests starting with `/api` directly to the Go backend:
+### Local Development Proxy
 
-```ts
-// vite.config.ts
-server: {
-  proxy: {
-    '/api': {
-      target: 'http://localhost:8080',
-      changeOrigin: true,
-    },
-  },
-}
+`vite.config.ts` proxies all `/api` requests directly to the local Go backend (`http://127.0.0.1:8080`), preventing CORS issues while keeping client requests relative (`/api/v1/...`).
+
+### Production Deployment (Cloudflare Pages)
+
+In production, `src/lib/auth.svelte.ts` reads `VITE_API_URL` (falling back to `/api/v1`):
+
+```env
+VITE_API_URL=https://pechincha-api.fly.dev/api/v1
 ```
 
-This avoids CORS issues during local development while allowing relative path fetches in the client code (`fetch('/api/v1/...')`).
+Configure `VITE_API_URL` in your Cloudflare Pages environment variables, build with `npm run build` (output directory `dist`), and whitelist the frontend origin in the backend's `CORS_ALLOWED_ORIGINS`.

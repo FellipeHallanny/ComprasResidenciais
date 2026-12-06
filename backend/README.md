@@ -3,7 +3,7 @@
 
   # Pechincha — Backend
 
-  **High-performance Go 1.27 REST & MCP backend powered by Hexagonal Architecture, pgvector, and Gemini AI.**
+  **Go 1.27 REST, MCP, and Telegram backend built with Hexagonal Architecture, PostgreSQL + pgvector, and Gemini AI.**
 
   [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go)](https://golang.org)
   [![Gin Framework v1.12](https://img.shields.io/badge/Gin-v1.12-008ECF?style=flat-square&logo=go)](https://gin-gonic.com/)
@@ -16,9 +16,11 @@
     <a href="#architecture">Architecture</a> •
     <a href="#directory-structure">Directory Structure</a> •
     <a href="#entrypoints">Entrypoints</a> •
-    <a href="#database--vector-indexing">Database & Vector Search</a> •
-    <a href="#observability">Observability</a> •
+    <a href="#database--vector-search">Database & Vector Search</a> •
+    <a href="#security--timezone">Security & Timezone</a> •
     <a href="#telegram-bot">Telegram Bot</a> •
+    <a href="#observability">Observability</a> •
+    <a href="#deployment">Deployment</a> •
     <a href="#testing">Testing</a>
   </p>
 </div>
@@ -27,56 +29,67 @@
 
 ## Overview
 
-The backend is built with **Go 1.27** following **Hexagonal Architecture** (Ports and Adapters). It provides the core business logic, price normalization algorithms, vector search integration, multimodal AI processing, fiscal communication, and observability instrumentation.
+The backend is written in **Go 1.27** using **Hexagonal Architecture** (Ports and Adapters). It encapsulates unit price normalization, item and receipt discount calculation, semantic product deduplication, smart pantry forecasting, household expense splitting with EMVCo/BACEN Pix BR Codes, multimodal AI ingestion, and fiscal/address lookups.
 
-It exposes two distinct primary interfaces (driving adapters):
-1. **Gin REST API**: HTTP server serving endpoints under `/api/v1` for the web dashboard, Swagger docs, Prometheus metrics, and pprof profiling.
-2. **Model Context Protocol (MCP) Server**: STDIO server built with `mark3labs/mcp-go` enabling LLM agents to inspect data and record purchases autonomously.
+It exposes three driving interfaces:
+1. **Gin REST API (`/api/v1`)**: Serves the Svelte web dashboard and Expo mobile app, alongside Swagger docs (`/swagger/index.html`), Prometheus metrics (`/metrics`), and `pprof`.
+2. **Model Context Protocol (MCP) Server**: STDIO server powered by `mark3labs/mcp-go` enabling AI agents to query pricing intelligence and record purchases.
+3. **Telegram Bot**: Background long-polling assistant supporting multimodal receipt ingestion, interactive draft confirmation, spending/settlement commands, and proactive pantry replenishment alerts.
 
 ---
 
 ## Architecture
 
-The codebase strictly decouples business domain models and use cases from database implementations, external APIs, and transport protocols:
+Business logic is isolated from HTTP transport, database drivers, and external APIs:
 
-- **Core Domain (`internal/core/domain`)**: Pure Go structs and value objects without third-party framework dependencies.
-- **Ports (`internal/core/ports`)**: Interface contracts defining inbound capabilities (services) and outbound dependencies (repositories, AI parsers, fiscal adapters).
-- **Services (`internal/core/services`)**: Business use cases including unit price normalization, product deduplication, and monthly price oscillation calculations.
-- **Adapters (`internal/adapters`)**: Concrete implementations of ports:
-  - `handlers/http`: Gin REST API controllers with IP rate limiters and JWT middleware.
-  - `handlers/mcp`: STDIO MCP tool registrations.
-  - `handlers/telegram`: Background long-polling Telegram bot.
-  - `repositories/postgres`: PostgreSQL repository implementations leveraging `jackc/pgx/v5` and `pgvector`.
-  - `ai/gemini`: Google Gemini multimodal client for vision, audio, and embeddings.
-  - `sefaz`: Brazilian SEFAZ fiscal webservice stub for NFC-e retrieval.
+- **Core Domain (`internal/core/domain`)**: Entities (`Purchase`, `PurchaseItem`, `CanonicalProduct`, `Store`, `User`, `PantryItem`, `SettlementTransfer`), value objects, and business timezone helpers (`timezone.go` with embedded `time/tzdata`).
+- **Ports (`internal/core/ports`)**: Inbound service contracts and outbound repository/client interfaces.
+- **Services (`internal/core/services`)**:
+  - `PurchaseService`: Multimodal receipt/audio ingestion, discount-aware unit price normalization, duplicate fiscal key handling, and semantic catalog matching.
+  - `AnalyticsService`: Cross-store unit price comparison, 4-cycle monthly price oscillation, catalog pricing, and global monthly summaries (with in-memory embedding/user caching).
+  - `PantryService`: Consumption cycle calculation, depletion forecasting (`IN_STOCK`, `RUNNING_LOW`, `OUT_OF_STOCK`), manual status overrides, and 4-hour proactive alert scheduling.
+  - `SettlementService` & `brcode.go`: Shared expense net balance (`is_shared`, resident `split_weight`), minimum-transfer settlement suggestions, and EMVCo/BACEN Pix BR Code (*Pix Copia e Cola*) payload generation.
+  - `AuthService` & `UserService`: JWT authentication, initial admin bootstrap, role enforcement, soft-blocking, and Telegram account linking.
+- **Adapters (`internal/adapters`)**:
+  - `handlers/http`: Gin REST controllers, JWT/Admin/self-or-admin middlewares, IP rate limiters, strict CORS, and security headers.
+  - `handlers/mcp`: 8 STDIO MCP tools.
+  - `handlers/telegram`: Long-polling bot with inline confirmation callbacks and alert dispatch.
+  - `repositories/postgres`: `pgx/v5` repositories, `RunAutoMigrations`, and `pgvector` HNSW queries.
+  - `ai/gemini`: Google Gemini multimodal vision/PDF/audio adapter (with automatic model fallback chain) and `gemini-embedding-001` vector client.
+  - `sefaz`: Brazilian SEFAZ NFC-e fiscal webservice adapter (optional A1 mTLS certificate).
+  - `cnpj/opencnpj` & `cep/viacep`: Brazilian business (CNPJ) and postal code (CEP) lookup clients with validators.
 
 ---
 
 ## Directory Structure
 
-```
+```text
 backend/
 ├── cmd/
-│   ├── server/                   # Gin REST HTTP server entrypoint
+│   ├── server/                   # Gin REST server, Telegram bot & pantry scheduler entrypoint
 │   └── mcp/                      # STDIO Model Context Protocol server entrypoint
+├── docs/                         # Generated Swagger / OpenAPI specification
 ├── internal/
 │   ├── core/
-│   │   ├── domain/               # Core entities (Purchase, Item, Store, User)
-│   │   ├── ports/                # Inbound and outbound interface definitions
-│   │   └── services/             # Application services (Purchase, Analytics, User, Auth)
+│   │   ├── domain/               # Entities, settlement/CNPJ/CEP models & timezone rules
+│   │   ├── ports/                # Inbound and outbound interface contracts
+│   │   └── services/             # Purchase, Analytics, Pantry, Settlement/BRCode, Auth & User services
 │   ├── adapters/
 │   │   ├── handlers/
-│   │   │   ├── http/             # Gin REST endpoints, middlewares, and rate limiters
+│   │   │   ├── http/             # Gin routes, DTOs, authz, CORS, rate limiters & handler tests
 │   │   │   ├── mcp/              # MCP tool definitions and STDIO dispatcher
-│   │   │   └── telegram/         # Telegram bot handler with audio/photo capture
+│   │   │   └── telegram/         # Telegram bot handler (capture, /resumo, /rateio, pantry alerts)
 │   │   ├── repositories/
-│   │   │   └── postgres/         # Database persistence with pgvector HNSW queries
-│   │   ├── ai/
-│   │   │   └── gemini/           # Gemini vision, voice audio, and text embeddings
-│   │   └── sefaz/                # NFC-e fiscal webservice client stub
-│   ├── observability/            # Unified slog, Prometheus, OTel tracing, and pprof
-│   └── config/                   # Environment loading with godotenv and validation
-├── go.mod                        # Go module definition (Go 1.27)
+│   │   │   └── postgres/         # Repositories, RunAutoMigrations & integration tests
+│   │   ├── ai/gemini/            # Gemini multimodal extraction, fallback chain & 768-dim embeddings
+│   │   ├── cnpj/opencnpj/        # OpenCNPJ lookup client & CNPJ validator
+│   │   ├── cep/viacep/           # ViaCEP lookup client & CEP validator
+│   │   └── sefaz/                # NFC-e fiscal webservice adapter
+│   ├── observability/            # slog, Prometheus metrics, OTel tracing & Basic-Auth pprof
+│   └── config/                   # Environment loading (.env + system env) & validation
+├── Dockerfile                    # Multi-stage distroless production container
+├── fly.toml                      # Fly.io deployment configuration (sjc region)
+├── go.mod                        # Go 1.27 module definition
 └── .env.example                  # Environment variable reference
 ```
 
@@ -86,32 +99,32 @@ backend/
 
 ### 1. HTTP REST Server (`cmd/server/main.go`)
 
-Starts the Gin web server on the configured `PORT` (default `8080`):
-
 ```bash
 cd backend
 go run cmd/server/main.go
 ```
 
-Key features initialized on startup:
-- Structured logging with `log/slog` (JSON format in production, formatted text in development).
-- PostgreSQL connection pool with automated `pgvector` type registration and startup migrations.
-- OpenTelemetry distributed tracing exporter (OTLP gRPC).
-- Prometheus metrics endpoint on `/metrics`.
-- Interactive Swagger documentation at `/swagger/index.html` (or `/docs`).
-- Optional background Telegram bot if `TELEGRAM_BOT_TOKEN` is configured.
-- Graceful shutdown on `SIGINT` / `SIGTERM` with in-flight request draining.
+Startup lifecycle:
+- Initializes `log/slog`, Prometheus metrics (`/metrics`), OpenTelemetry OTLP tracer, and optional `pprof`.
+- Connects `pgxpool` with automatic `pgvector` codec registration (`AfterConnect`) and runs `RunAutoMigrations`.
+- Starts the background Telegram bot (when `TELEGRAM_BOT_TOKEN` is set) and a 4-hour pantry alert scheduler.
+- Serves the REST API on `PORT` (default `8080`), Swagger UI at `/swagger/index.html` (redirected from `/docs`), and JSON 404 responses for unmapped paths.
+- Handles `SIGINT` / `SIGTERM` with a 30-second graceful shutdown window.
+
+> [!NOTE]
+> After updating HTTP handlers or Swagger annotations, regenerate the OpenAPI spec from `backend/`:
+> ```bash
+> swag init -g cmd/server/main.go -o docs
+> ```
 
 ### 2. Model Context Protocol Server (`cmd/mcp/main.go`)
-
-Runs the STDIO server for local agent integration:
 
 ```bash
 cd backend
 go run cmd/mcp/main.go
 ```
 
-Or build a standalone binary:
+Or compile a standalone binary:
 
 ```bash
 go build -o bin/mcp.exe ./cmd/mcp
@@ -121,53 +134,75 @@ go build -o bin/mcp.exe ./cmd/mcp
 
 ## Database & Vector Search
 
-The application uses PostgreSQL 16 with the `pgvector` extension to power semantic deduplication:
+PostgreSQL 16 with `pgvector` powers canonical product deduplication and semantic search:
 
-- **Embeddings**: Generated using Google Gemini `text-embedding-004` (768 dimensions).
-- **HNSW Index**: Built with cosine distance operator (`<=>`) for sub-millisecond approximate nearest neighbor searches:
-  ```sql
-  CREATE INDEX IF NOT EXISTS idx_canonical_products_embedding
-  ON canonical_products
-  USING hnsw (embedding vector_cosine_ops);
-  ```
-- **Connection Pool**: Powered by `jackc/pgx/v5/pgxpool` with automated type registration, idle connection recycling, and health checks.
+- **Embeddings**: 768-dimensional vectors generated via Google Gemini `gemini-embedding-001` (`SEMANTIC_SIMILARITY`).
+- **HNSW Index**: Cosine distance (`<=>`) index on `canonical_products.embedding` for fast nearest-neighbor lookups.
+- **Schema Management**: All tables, columns, and indexes are created idempotently in `RunAutoMigrations` (`internal/adapters/repositories/postgres/postgres_repos.go`); there is no separate migrations directory.
+- **Connection Pool**: `pgxpool` (`MinConns: 5`, `MaxConns: 25`) with periodic health checks, idle recycling, and live Prometheus pool gauges.
 
 ---
 
-## Observability
+## Security & Timezone
 
-The `internal/observability` package unifies the four pillars of operational observability:
-
-1. **Structured Logging (`slog`)**: Correlates logs with active OpenTelemetry trace IDs and span IDs.
-2. **Prometheus Metrics**: Exposes HTTP request rates, status codes, latency histograms, and live database connection pool gauges at `/metrics`.
-3. **OpenTelemetry Distributed Tracing**: Exports traces via OTLP gRPC (`OTEL_EXPORTER_OTLP_ENDPOINT`) to Jaeger.
-4. **Runtime Profiling (`pprof`)**: Serves memory heap, CPU profiles, goroutine stacks, and allocation stats at `/debug/pprof/` (protected with Basic Auth in non-development modes).
+- **Authentication & Authorization**: JWT signing requires `JWT_SECRET` in `GIN_MODE=release` (32+ characters recommended; ephemeral random secret in dev). Destructive/admin routes enforce `RequireAdminMiddleware`, while resident profile updates restrict non-admins to their own account.
+- **Abuse & Header Hardening**: Per-IP token-bucket rate limiters guard `/auth/login`, `/auth/setup-admin`, and `/purchases/upload`. `SetTrustedProxies(nil)` prevents `X-Forwarded-For` spoofing, `CORSMiddleware` enforces `CORS_ALLOWED_ORIGINS`, and `SecurityHeadersMiddleware` sets CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options`, and HSTS over HTTPS.
+- **Business Timezone (`APP_TIMEZONE`)**: Defaults to `America/Sao_Paulo` using embedded `time/tzdata`. Monthly analytics use semi-open bounds `[start, nextMonth)`, Gemini receipt/audio dates are parsed in the business timezone, and legacy UTC-midnight timestamps are normalized safely.
 
 ---
 
 ## Telegram Bot
 
-The background bot handler in `internal/adapters/handlers/telegram` runs alongside the REST server when `TELEGRAM_BOT_TOKEN` is provided:
+When `TELEGRAM_BOT_TOKEN` is configured, `internal/adapters/handlers/telegram` runs alongside the HTTP server:
 
-- Handles user pairing via 6-digit codes generated from the web UI (`/vincular <codigo>`).
-- Accepts raw images and converts them to purchase drafts using Gemini Vision.
-- Accepts voice messages (`audio/ogg`, `audio/mpeg`) and processes audio descriptions into purchase items.
-- Parses Brazilian 44-digit NFC-e access keys.
-- Implements resilient long-polling with exponential backoff and custom timeouts.
+- **Account Linking**: Pairs Telegram chats via 8-character codes generated from the web UI (`/vincular <CODE>`).
+- **Multimodal Capture**: Processes receipt photos, PDFs, voice/audio notes (`audio/ogg`, `audio/mpeg`), and 44-digit NFC-e fiscal keys into drafts confirmed via inline keyboard buttons.
+- **Financial Commands**: `/status`, `/resumo` (monthly spend & top stores), `/rateio` (aliases: `/pix`, `/splitwise` for household balance & Pix transfers), and `/ajuda`.
+- **Proactive Pantry Alerts**: Dispatches low-stock and out-of-stock notifications from `PantryService`.
+
+> [!WARNING]
+> Use separate bot tokens for development and production. Running two instances with the same token triggers Telegram HTTP 409 conflicts and dropped updates.
+
+---
+
+## Observability
+
+The `internal/observability` package integrates all four observability signals:
+
+1. **Structured Logging (`log/slog`)**: Emits `text` in dev and `json` in production, enriched with active OpenTelemetry trace and span IDs.
+2. **Prometheus Metrics (`/metrics`)**: Exposes HTTP request counts, latency histograms, error counters, and `pgxpool` connection stats.
+3. **OpenTelemetry Tracing**: Exports distributed traces over OTLP gRPC (`OTEL_EXPORTER_OTLP_ENDPOINT`) with configurable sampling (`OTEL_TRACE_SAMPLE_RATE`).
+4. **Runtime Profiling (`/debug/pprof/`)**: Protected with HTTP Basic Auth and disabled by default unless `PPROF_PASSWORD` is explicitly configured (preventing accidental exposure of secrets in heap dumps).
+
+---
+
+## Deployment
+
+The backend ships with a multi-stage distroless [Dockerfile](Dockerfile) (`gcr.io/distroless/static-debian12:nonroot`, `CGO_ENABLED=0`) and [fly.toml](fly.toml) configured for **Fly.io**:
+
+- **Region**: `sjc` (low latency to Supabase PostgreSQL in `us-west-2`).
+- **Runtime**: Single always-on machine (`min_machines_running = 1`, `auto_stop_machines = "off"`) required for Telegram long-polling and the 4-hour pantry alert scheduler.
+- **Health Check**: `GET /api/v1/health` every 30 seconds.
 
 ---
 
 ## Testing
 
-Run unit tests for core services and calculation algorithms:
+Run static analysis and unit tests from `backend/`:
 
 ```bash
-cd backend
-go test -v ./internal/core/services/...
+go vet ./...
+go test -race ./...
 ```
 
-Run tests with race condition detection:
+### PostgreSQL Integration Tests
+
+Integration tests in `internal/adapters/repositories/postgres` run only when `TEST_DATABASE_URL` is set. Use a throwaway `pgvector` container instead of a shared database:
 
 ```bash
-go test -race ./internal/...
+docker run --rm -d --name pechincha-test-db -p 55432:5432 \
+  -e POSTGRES_PASSWORD=it -e POSTGRES_DB=it pgvector/pgvector:pg16
+
+TEST_DATABASE_URL="postgres://postgres:it@localhost:55432/it?sslmode=disable" \
+  go test -v ./internal/adapters/repositories/postgres/...
 ```
