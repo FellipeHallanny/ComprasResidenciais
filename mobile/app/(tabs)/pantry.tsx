@@ -22,7 +22,7 @@ import {
   BellOff,
 } from 'lucide-react-native';
 import { api } from '../../services/api';
-import { formatBRL, formatDateBR } from '../../services/format';
+import { formatBRL, formatDateBR, normalizeSearchText } from '../../services/format';
 import { storage } from '../../services/storage';
 import { mergePantryItemIntoList } from '../../services/shopping';
 import type { PantryItemView, PantryItemStatus, ShoppingListItem } from '../../types';
@@ -160,7 +160,7 @@ export default function PantryScreen() {
   }, [items]);
 
   const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeSearchText(searchQuery.trim());
     return items.filter((it) => {
       if (statusFilter !== 'ALL') {
         if (!it.is_monitored || it.status !== statusFilter) return false;
@@ -170,9 +170,9 @@ export default function PantryScreen() {
       }
       if (q) {
         return (
-          it.product_name.toLowerCase().includes(q) ||
-          (it.category || '').toLowerCase().includes(q) ||
-          (it.cheapest_store_name || '').toLowerCase().includes(q)
+          normalizeSearchText(it.product_name).includes(q) ||
+          normalizeSearchText(it.category).includes(q) ||
+          normalizeSearchText(it.cheapest_store_name).includes(q)
         );
       }
       return true;

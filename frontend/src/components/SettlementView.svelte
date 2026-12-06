@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import type { HouseholdBalanceView, SuggestedTransfer, UserBalanceDetail, SettlementTransfer } from '../types';
   import { api } from '../lib/api';
+  import { auth } from '../lib/auth.svelte';
   import { formatDateBR } from '../lib/date';
   import { generateQRCodeSVG } from '../lib/qrcode';
   import {
@@ -321,13 +322,15 @@
                   </div>
                 </div>
 
-                <button
-                  onclick={() => openConfigModal(ub)}
-                  class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#182030] transition-colors cursor-pointer focus:outline-none"
-                  title="Configurar Chave Pix & Peso"
-                >
-                  <Settings class="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
+                {#if auth.isAdmin || ub.user_id === auth.currentUser?.id}
+                  <button
+                    onclick={() => openConfigModal(ub)}
+                    class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#182030] transition-colors cursor-pointer focus:outline-none"
+                    title="Configurar Chave Pix & Peso"
+                  >
+                    <Settings class="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                {/if}
               </div>
 
               <!-- Métricas Detalhadas -->

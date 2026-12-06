@@ -50,25 +50,36 @@ func (s *analyticsService) GetGlobalSummary(ctx context.Context, month time.Time
 	return s.purchaseRepo.GetGlobalSummary(ctx, month.In(domain.AppLocation()))
 }
 
+// Corte mínimo de similaridade semântica para busca do usuário (espaço padrão do gemini-embedding-001):
+// permite sinônimos e termos genéricos (ex: "Cerveja" -> "CERVEJA CORONA" ~0.77, "CERVEJA PRAYA" ~0.70)
+// sem retornar produtos não relacionados (tipicamente <= 0.66).
+const searchSemanticMinSimilarity float32 = 0.68
+
 func (s *analyticsService) SearchProducts(ctx context.Context, query string) ([]domain.CanonicalProduct, error) {
 	cleanQuery := strings.TrimSpace(query)
 	if cleanQuery == "" {
 		return s.productRepo.ListAll(ctx)
 	}
 
-	// 1. Tenta busca semântica por IA se o provedor de embeddings estiver configurado
+	// 1. Busca textual determinística (acento-insensível) em canonical_products e raw_description
+	textResults, textErr := s.productRepo.SearchByName(ctx, cleanQuery)
+	if textErr == nil && len(textResults) > 0 {
+		return textResults, nil
+	}
+
+	// 2. Fallback semântico apenas quando a busca textual não encontra nada (sinônimos, abreviações, erros de digitação)
 	if s.embedder != nil {
-		vec, err := s.embedder.GenerateEmbedding(ctx, cleanQuery)
-		if err == nil {
-			products, err := s.productRepo.SearchSemantic(ctx, vec, 10)
-			if err == nil && len(products) > 0 {
-				return products, nil
+		if vec, err := s.embedder.GenerateEmbedding(ctx, cleanQuery); err == nil {
+			if semResults, err := s.productRepo.SearchSemantic(ctx, vec, searchSemanticMinSimilarity, 10); err == nil && len(semResults) > 0 {
+				return semResults, nil
 			}
 		}
 	}
 
-	// 2. Fallback para busca textual simples
-	return s.productRepo.SearchByName(ctx, cleanQuery)
+	if textErr != nil {
+		return nil, textErr
+	}
+	return []domain.CanonicalProduct{}, nil
 }
 
 func (s *analyticsService) GetCatalogWithPrices(ctx context.Context) ([]domain.CatalogItemView, error) {

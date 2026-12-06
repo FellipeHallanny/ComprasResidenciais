@@ -259,6 +259,7 @@ func (s *MCPServer) registerTools() {
 			mcp.WithString("store_name", mcp.Required(), mcp.Description("Nome do estabelecimento")),
 			mcp.WithString("user_id", mcp.Required(), mcp.Description("UUID do comprador")),
 			mcp.WithString("items_json", mcp.Required(), mcp.Description("Array JSON de itens com raw_description, quantity, package_size, package_unit, total_price")),
+			mcp.WithBoolean("is_shared", mcp.Description("Se a compra entra no rateio da residência (padrão: true)")),
 		),
 		func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			storeName, err := request.RequireString("store_name")
@@ -293,6 +294,7 @@ func (s *MCPServer) registerTools() {
 				UserID:      userID,
 				StoreID:     store.ID,
 				PurchasedAt: time.Now(),
+				IsShared:    request.GetBool("is_shared", true),
 				Items:       items,
 			}
 

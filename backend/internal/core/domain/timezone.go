@@ -108,22 +108,19 @@ func NormalizeLegacyMidnightUTC(t time.Time) time.Time {
 	return time.Date(u.Year(), u.Month(), u.Day(), 12, 0, 0, 0, AppLocation())
 }
 
-// ParsePurchaseDate faz o parse de datas retornadas por OCR/áudio (ISO 8601, data+hora local
-// ou somente data) respeitando a timezone de negócio:
-// - RFC3339 com offset explícito: preserva o instante real (normalizando meia-noite UTC legada).
-// - Data+hora sem offset: interpreta diretamente na AppLocation (evitando deslocamento -3h).
-// - Somente data (YYYY-MM-DD ou DD/MM/YYYY): fixa às 12:00:00 na AppLocation.
-func ParsePurchaseDate(raw string, fallback time.Time) time.Time {
+// ParseFlexibleDate interpreta ISO 8601 (RFC3339), data+hora local ou somente data
+// (YYYY-MM-DD / DD/MM/YYYY) respeitando a timezone de negócio. Retorna ok=false se vazia ou inválida.
+func ParseFlexibleDate(raw string) (time.Time, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return fallback
+		return time.Time{}, false
 	}
 
 	loc := AppLocation()
 
 	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
 		if t, err := time.Parse(layout, trimmed); err == nil {
-			return NormalizeLegacyMidnightUTC(t).In(loc)
+			return NormalizeLegacyMidnightUTC(t).In(loc), true
 		}
 	}
 
@@ -136,7 +133,7 @@ func ParsePurchaseDate(raw string, fallback time.Time) time.Time {
 	}
 	for _, layout := range dateTimeLayouts {
 		if t, err := time.ParseInLocation(layout, trimmed, loc); err == nil {
-			return t
+			return t, true
 		}
 	}
 
@@ -146,9 +143,21 @@ func ParsePurchaseDate(raw string, fallback time.Time) time.Time {
 	}
 	for _, layout := range dateOnlyLayouts {
 		if t, err := time.ParseInLocation(layout, trimmed, loc); err == nil {
-			return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc)
+			return time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc), true
 		}
 	}
 
+	return time.Time{}, false
+}
+
+// ParsePurchaseDate faz o parse de datas retornadas por OCR/áudio (ISO 8601, data+hora local
+// ou somente data) respeitando a timezone de negócio:
+// - RFC3339 com offset explícito: preserva o instante real (normalizando meia-noite UTC legada).
+// - Data+hora sem offset: interpreta diretamente na AppLocation (evitando deslocamento -3h).
+// - Somente data (YYYY-MM-DD ou DD/MM/YYYY): fixa às 12:00:00 na AppLocation.
+func ParsePurchaseDate(raw string, fallback time.Time) time.Time {
+	if t, ok := ParseFlexibleDate(raw); ok {
+		return t
+	}
 	return fallback
 }

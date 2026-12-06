@@ -9,6 +9,10 @@ export function formatBRL(val: number | undefined | null): string {
   return brlFormatter.format(val ?? 0);
 }
 
+export function normalizeSearchText(value?: string | null): string {
+  return (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }

@@ -16,6 +16,8 @@ var (
 	ErrProductNotFound  = errors.New("product not found")
 	// ErrDuplicateFiscalKey: a mesma nota (chave de 44 dígitos) já foi lançada; lançar de novo cobraria em dobro no rateio
 	ErrDuplicateFiscalKey = errors.New("esta nota fiscal já foi registrada no sistema")
+	// ErrSefazNotImplemented indica que a consulta direta mTLS à SEFAZ ainda não foi implementada
+	ErrSefazNotImplemented = errors.New("consulta direta via SEFAZ ainda não está disponível; envie foto ou PDF do cupom fiscal")
 )
 
 const (
@@ -121,12 +123,14 @@ type CanonicalProduct struct {
 
 // PurchaseItem representa cada item registrado em uma nota de compra
 type PurchaseItem struct {
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
-	ID                 uuid.UUID  `json:"id"`
-	PurchaseID         uuid.UUID  `json:"purchase_id"`
-	CanonicalProductID *uuid.UUID `json:"canonical_product_id,omitempty"`
-	RawDescription     string     `json:"raw_description"`  // ex: "ARROZ TIPO 1 TJ 5KG"
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	ID                   uuid.UUID  `json:"id"`
+	PurchaseID           uuid.UUID  `json:"purchase_id"`
+	CanonicalProductID   *uuid.UUID `json:"canonical_product_id,omitempty"`
+	CanonicalProductName string     `json:"canonical_product_name,omitempty"` // nome do produto canônico vinculado (somente leitura)
+	SkipAutoMatch        bool       `json:"skip_auto_match,omitempty"`        // true quando o usuário desvincula manualmente para criar produto próprio
+	RawDescription       string     `json:"raw_description"`                  // ex: "ARROZ TIPO 1 TJ 5KG"
 	PackageUnit        string     `json:"package_unit"`     // ex: "kg", "g", "L", "ml", "un"
 	Quantity           float64    `json:"quantity"`         // ex: 1.0 (pacote)
 	PackageSize        float64    `json:"package_size"`     // ex: 5.0 (tamanho contido no pacote)

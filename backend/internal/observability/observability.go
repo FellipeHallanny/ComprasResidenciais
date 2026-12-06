@@ -1,6 +1,7 @@
 package observability
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -51,10 +52,18 @@ func (o *Observability) Middleware() gin.HandlerFunc {
 	return ObservabilityMiddleware(o.cfg.ServiceName)
 }
 
-// RegisterRoutes monta as rotas /metrics e /debug/pprof (se habilitado) no servidor Gin
+// RegisterRoutes monta as rotas /metrics e /debug/pprof (se habilitadas) no servidor Gin
 func (o *Observability) RegisterRoutes(r *gin.Engine) {
-	// Endpoint de métricas Prometheus aberto para scraping
-	r.GET("/metrics", MetricsHandler())
+	// Em produção, /metrics só fica disponível quando protegido por METRICS_PASSWORD;
+	// em desenvolvimento/testes locais, permanece aberto para o Prometheus do docker-compose.
+	if o.cfg.MetricsPassword != "" {
+		user := cmp.Or(o.cfg.MetricsUser, "prometheus")
+		r.GET("/metrics", gin.BasicAuth(gin.Accounts{user: o.cfg.MetricsPassword}), MetricsHandler())
+	} else if o.cfg.Environment != "production" {
+		r.GET("/metrics", MetricsHandler())
+	} else {
+		slog.Info("observability: rota /metrics desabilitada em produção (defina METRICS_PASSWORD para habilitar com Basic Auth)")
+	}
 
 	// Endpoints de profiling pprof (se habilitados no ambiente)
 	if o.cfg.PprofEnabled {

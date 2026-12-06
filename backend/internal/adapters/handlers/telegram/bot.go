@@ -23,9 +23,30 @@ import (
 
 var fiscalKeyRegex = regexp.MustCompile(`^[0-9]{44}$`)
 
+// telegramSender abstrai o envio de mensagens do BotAPI para permitir testes unitários sem rede.
+type telegramSender interface {
+	Send(c tgbotapi.Chattable) (tgbotapi.Message, error)
+	Request(c tgbotapi.Chattable) (*tgbotapi.APIResponse, error)
+}
+
+// telegramMarkdownEscaper escapa os caracteres especiais do Markdown v1 do Telegram
+// em textos dinâmicos (nomes de produtos, lojas, moradores, transcrições).
+var telegramMarkdownEscaper = strings.NewReplacer(
+	`\`, `\\`,
+	`_`, `\_`,
+	`*`, `\*`,
+	"`", "\\`",
+	`[`, `\[`,
+)
+
+func escapeTelegramMarkdown(s string) string {
+	return telegramMarkdownEscaper.Replace(s)
+}
+
 // BotHandler gerencia a interação do bot do Telegram com os serviços da aplicação
 type BotHandler struct {
 	bot               *tgbotapi.BotAPI
+	sender            telegramSender
 	purchaseService   ports.PurchaseService
 	userService       ports.UserService
 	analyticsService  ports.AnalyticsService
@@ -95,6 +116,7 @@ func NewBotHandler(
 
 	return &BotHandler{
 		bot:              bot,
+		sender:           bot,
 		purchaseService:  purchaseService,
 		userService:      userService,
 		analyticsService: analyticsService,
@@ -226,13 +248,13 @@ func (b *BotHandler) handleUpdate(ctx context.Context, update tgbotapi.Update) {
 }
 
 func (b *BotHandler) handleStart(chatID int64, username string) {
-	msg := fmt.Sprintf("Olá, @%s! 👋\n\nSou o assistente do **Pechincha** — inteligência de compras e economia da casa.\n\n"+
+	msg := fmt.Sprintf("Olá, @%s! 👋\n\nSou o assistente do *Pechincha* — inteligência de compras e economia da casa.\n\n"+
 		"Posso te ajudar a registrar gastos rapidamente:\n"+
-		"📸 Envie uma **foto** da nota fiscal ou cupom\n"+
-		"📄 Envie um arquivo **PDF** de cupom fiscal\n"+
-		"🎙️ Envie um **áudio de voz** (ex: *\"Comprei 2 quilos de carne por 50 reais\"*)\n"+
-		"🔢 Envie a **chave de acesso de 44 dígitos**\n\n"+
-		"Para começar, vincule sua conta com `/vincular <código>` gerado na aba Moradores do sistema.", username)
+		"📸 Envie uma *foto* da nota fiscal ou cupom\n"+
+		"📄 Envie um arquivo *PDF* de cupom fiscal\n"+
+		"🎙️ Envie um *áudio de voz* (ex: _\"Comprei 2 quilos de carne por 50 reais\"_)\n"+
+		"🔢 Envie a *chave de acesso de 44 dígitos*\n\n"+
+		"Para começar, vincule sua conta com `/vincular <código>` gerado na aba Moradores do sistema.", escapeTelegramMarkdown(username))
 	b.replyMarkdown(chatID, msg)
 }
 
@@ -259,12 +281,12 @@ func (b *BotHandler) handleStatus(ctx context.Context, chatID int64) {
 		return
 	}
 
-	msg := fmt.Sprintf("👤 **Status da Conta**\n\n"+
-		"• Morador: **%s**\n"+
-		"• Perfil: **%s**\n"+
+	msg := fmt.Sprintf("👤 *Status da Conta*\n\n"+
+		"• Morador: *%s*\n"+
+		"• Perfil: *%s*\n"+
 		"• Telegram ID: `%d`\n"+
 		"• Status: Conectado e pronto para registrar compras!",
-		user.Name, user.Role, chatID)
+		escapeTelegramMarkdown(user.Name), escapeTelegramMarkdown(user.Role), chatID)
 	b.replyMarkdown(chatID, msg)
 }
 
@@ -286,18 +308,18 @@ func (b *BotHandler) handleSummary(ctx context.Context, chatID int64) {
 			if summary.CurrentMonthTotal > 0 {
 				percentage = (totalSpent / summary.CurrentMonthTotal) * 100
 			}
-			sb.WriteString(fmt.Sprintf("• %s: R$ %.2f (%.1f%%)\n", userName, totalSpent, percentage))
+			sb.WriteString(fmt.Sprintf("• %s: R$ %.2f (%.1f%%)\n", escapeTelegramMarkdown(userName), totalSpent, percentage))
 		}
 		sb.WriteString("\n")
 	}
 
 	if len(summary.TopStores) > 0 {
-		sb.WriteString("🛒 **Top Mercados:**\n")
+		sb.WriteString("🛒 *Top Mercados:*\n")
 		for i, s := range summary.TopStores {
 			if i >= 3 {
 				break
 			}
-			sb.WriteString(fmt.Sprintf("• %s: R$ %.2f\n", s.StoreName, s.TotalSpent))
+			sb.WriteString(fmt.Sprintf("• %s: R$ %.2f\n", escapeTelegramMarkdown(s.StoreName), s.TotalSpent))
 		}
 	}
 
@@ -344,26 +366,27 @@ func (b *BotHandler) handleSettlement(ctx context.Context, chatID int64) {
 			statusDesc = "R$ 0,00 (quitado)"
 		}
 
-		sb.WriteString(fmt.Sprintf("%s **%s** (%.0f%%)\n", statusIcon, ub.UserName, ub.SharePercentage))
+		sb.WriteString(fmt.Sprintf("%s *%s* (%.0f%%)\n", statusIcon, escapeTelegramMarkdown(ub.UserName), ub.SharePercentage))
 		sb.WriteString(fmt.Sprintf("   • Pagou em compras: R$ %.2f\n", ub.TotalPaid))
 		sb.WriteString(fmt.Sprintf("   • Cota justa devida: R$ %.2f\n", ub.FairShare))
-		sb.WriteString(fmt.Sprintf("   • Saldo: **%s**\n\n", statusDesc))
+		sb.WriteString(fmt.Sprintf("   • Saldo: *%s*\n\n", statusDesc))
 	}
 
 	if len(balance.SuggestedTransfers) == 0 {
-		sb.WriteString("✨ **Contas equilibradas!** Nenhuma transferência pendente na casa.")
+		sb.WriteString("✨ *Contas equilibradas!* Nenhuma transferência pendente na casa.")
 		b.replyMarkdown(chatID, sb.String())
 		return
 	}
 
-	sb.WriteString("💸 **Transferências Recomendadas:**\n")
+	sb.WriteString("💸 *Transferências Recomendadas:*\n")
 	for _, st := range balance.SuggestedTransfers {
-		sb.WriteString(fmt.Sprintf("👉 **%s** deve transferir **R$ %.2f** para **%s**\n", st.FromUserName, st.Amount, st.ToUserName))
+		sb.WriteString(fmt.Sprintf("👉 *%s* deve transferir *R$ %.2f* para *%s*\n",
+			escapeTelegramMarkdown(st.FromUserName), st.Amount, escapeTelegramMarkdown(st.ToUserName)))
 		if st.PixPayload != "" {
 			sb.WriteString("📱 *Pix Copia e Cola:*\n")
 			sb.WriteString(fmt.Sprintf("`%s`\n", st.PixPayload))
 		} else if strings.TrimSpace(st.PixKey) != "" {
-			sb.WriteString(fmt.Sprintf("🔑 Chave Pix (%s): `%s`\n", st.PixKeyType, st.PixKey))
+			sb.WriteString(fmt.Sprintf("🔑 Chave Pix (%s): `%s`\n", escapeTelegramMarkdown(st.PixKeyType), st.PixKey))
 		}
 		sb.WriteString("\n")
 	}
@@ -472,15 +495,15 @@ func (b *BotHandler) handleVoice(ctx context.Context, chatID int64, user *domain
 		}
 
 		purchase = b.attachTelegramDraftMetadata(ctx, purchase, user.ID)
-		msg := fmt.Sprintf("📝 **Áudio Interpretado:**\n_\"%s\"_\n\n", intent.Transcript)
+		msg := fmt.Sprintf("📝 *Áudio Interpretado:*\n_\"%s\"_\n\n", escapeTelegramMarkdown(intent.Transcript))
 		b.replyMarkdown(chatID, msg)
 		b.sendPurchasePreview(chatID, purchase)
 
 	case domain.AudioIntentShoppingList:
 		var sb strings.Builder
-		sb.WriteString("📋 **Itens identificados para a Lista de Compras:**\n\n")
+		sb.WriteString("📋 *Itens identificados para a Lista de Compras:*\n\n")
 		for _, it := range intent.ShoppingListItems {
-			sb.WriteString(fmt.Sprintf("• %s\n", it))
+			sb.WriteString(fmt.Sprintf("• %s\n", escapeTelegramMarkdown(it)))
 		}
 		sb.WriteString("\n_Dica: Acesse a lista no sistema web para conferir os itens salvos._")
 		b.replyMarkdown(chatID, sb.String())
@@ -535,7 +558,8 @@ func (b *BotHandler) sendPurchasePreview(chatID int64, purchase *domain.Purchase
 		if it.CanonicalProductID != nil {
 			badge = "🔗"
 		}
-		sb.WriteString(fmt.Sprintf("%s %s (x%.1f %s) - R$ %.2f\n", badge, it.RawDescription, it.Quantity, unit, it.TotalPrice))
+		sb.WriteString(fmt.Sprintf("%s %s (x%.1f %s) - R$ %.2f\n",
+			badge, escapeTelegramMarkdown(it.RawDescription), it.Quantity, escapeTelegramMarkdown(unit), it.TotalPrice))
 	}
 	if len(purchase.Items) > limit {
 		sb.WriteString(fmt.Sprintf("... e mais %d item(ns).\n", len(purchase.Items)-limit))
@@ -559,7 +583,7 @@ func (b *BotHandler) sendPurchasePreview(chatID int64, purchase *domain.Purchase
 	msg.ParseMode = "Markdown"
 	msg.ReplyMarkup = keyboard
 
-	_, _ = b.bot.Send(msg)
+	b.sendMarkdownMessage(msg)
 }
 
 func (b *BotHandler) handleCallbackQuery(ctx context.Context, query *tgbotapi.CallbackQuery) {
@@ -567,7 +591,7 @@ func (b *BotHandler) handleCallbackQuery(ctx context.Context, query *tgbotapi.Ca
 	data := query.Data
 
 	callback := tgbotapi.NewCallback(query.ID, "")
-	_, _ = b.bot.Request(callback)
+	b.request(callback)
 
 	// Tratamento de callbacks da Despensa Inteligente
 	if strings.HasPrefix(data, "pantry:") {
@@ -693,7 +717,7 @@ func (b *BotHandler) cancelDraftAction(ctx context.Context, chatID int64, messag
 	}
 	b.pendingDrafts.Delete(chatID)
 	editMsg := tgbotapi.NewEditMessageText(chatID, messageID, "❌ Rascunho cancelado e removido do sistema.")
-	_, _ = b.bot.Send(editMsg)
+	b.send(editMsg)
 }
 
 func (b *BotHandler) sendAllDraftItems(chatID int64, draft *domain.Purchase) {
@@ -706,16 +730,21 @@ func (b *BotHandler) sendAllDraftItems(chatID int64, draft *domain.Purchase) {
 		}
 		statusLabel := "🆕 Novo"
 		if it.CanonicalProductID != nil {
-			statusLabel = "🔗 Já cadastrado"
+			if it.CanonicalProductName != "" {
+				statusLabel = fmt.Sprintf("🔗 %s", escapeTelegramMarkdown(it.CanonicalProductName))
+			} else {
+				statusLabel = "🔗 Já cadastrado"
+			}
 		}
-		sb.WriteString(fmt.Sprintf("%d. %s\n   Qtd: %.1f %s | R$ %.2f | %s\n", i+1, it.RawDescription, it.Quantity, unit, it.TotalPrice, statusLabel))
+		sb.WriteString(fmt.Sprintf("%d. %s\n   Qtd: %.1f %s | R$ %.2f | %s\n",
+			i+1, escapeTelegramMarkdown(it.RawDescription), it.Quantity, escapeTelegramMarkdown(unit), it.TotalPrice, statusLabel))
 	}
 	b.replyMarkdown(chatID, sb.String())
 }
 
 func (b *BotHandler) clearInlineKeyboard(chatID int64, messageID int) {
 	editMsg := tgbotapi.NewEditMessageReplyMarkup(chatID, messageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
-	_, _ = b.bot.Send(editMsg)
+	b.send(editMsg)
 }
 
 func (b *BotHandler) handlePantryCallback(ctx context.Context, query *tgbotapi.CallbackQuery) {
@@ -737,8 +766,7 @@ func (b *BotHandler) handlePantryCallback(ctx context.Context, query *tgbotapi.C
 			}
 		}
 		b.replyMarkdown(chatID, "🟢 Perfeito! Registramos que ainda há estoque suficiente.")
-		edit := tgbotapi.NewEditMessageReplyMarkup(chatID, query.Message.MessageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
-		_, _ = b.bot.Send(edit)
+		b.clearInlineKeyboard(chatID, query.Message.MessageID)
 
 	case "empty":
 		if b.pantryService != nil {
@@ -748,14 +776,13 @@ func (b *BotHandler) handlePantryCallback(ctx context.Context, query *tgbotapi.C
 			}
 		}
 		b.replyMarkdown(chatID, "🔴 Marcado como *Esgotado*! O item já foi priorizado para reabastecimento.")
-		edit := tgbotapi.NewEditMessageReplyMarkup(chatID, query.Message.MessageID, tgbotapi.InlineKeyboardMarkup{InlineKeyboard: [][]tgbotapi.InlineKeyboardButton{}})
-		_, _ = b.bot.Send(edit)
+		b.clearInlineKeyboard(chatID, query.Message.MessageID)
 	}
 }
 
 // SendPantryAlert envia alerta proativo de previsão de esgotamento para todos os moradores com Telegram vinculado
 func (b *BotHandler) SendPantryAlert(ctx context.Context, alert domain.PantryAlertItem) error {
-	if b.bot == nil {
+	if b.getSender() == nil {
 		return nil
 	}
 
@@ -775,11 +802,12 @@ func (b *BotHandler) SendPantryAlert(ctx context.Context, alert domain.PantryAle
 		if pkgInfo == "" {
 			pkgInfo = alert.BaseUnit
 		}
-		priceText = fmt.Sprintf("\n🏪 O *%s* está com o menor preço recente:\n   👉 *R$ %.2f* (%s)", alert.CheapestStoreName, alert.LowestPricePerUnit, pkgInfo)
+		priceText = fmt.Sprintf("\n🏪 O *%s* está com o menor preço recente:\n   👉 *R$ %.2f* (%s)",
+			escapeTelegramMarkdown(alert.CheapestStoreName), alert.LowestPricePerUnit, escapeTelegramMarkdown(pkgInfo))
 	}
 
 	msgText := fmt.Sprintf("☕ *Atenção: O %s da casa deve acabar em %d dias.*%s%s",
-		alert.ProductName,
+		escapeTelegramMarkdown(alert.ProductName),
 		alert.DaysRemaining,
 		avgText,
 		priceText,
@@ -797,9 +825,7 @@ func (b *BotHandler) SendPantryAlert(ctx context.Context, alert domain.PantryAle
 			msg := tgbotapi.NewMessage(*u.TelegramChatID, msgText)
 			msg.ParseMode = "Markdown"
 			msg.ReplyMarkup = keyboard
-			if _, err := b.bot.Send(msg); err != nil {
-				log.Printf("[Telegram Bot] Erro ao enviar alerta de despensa para chat %d: %v", *u.TelegramChatID, err)
-			}
+			b.sendMarkdownMessage(msg)
 		}
 	}
 
@@ -862,13 +888,53 @@ func (b *BotHandler) downloadFile(fileID string) ([]byte, error) {
 	return nil, fmt.Errorf("todas as 3 tentativas falharam: %w", lastErr)
 }
 
+func (b *BotHandler) getSender() telegramSender {
+	if b.sender != nil {
+		return b.sender
+	}
+	if b.bot != nil {
+		return b.bot
+	}
+	return nil
+}
+
+func (b *BotHandler) send(c tgbotapi.Chattable) error {
+	sender := b.getSender()
+	if sender == nil {
+		return nil
+	}
+	if _, err := sender.Send(c); err != nil {
+		log.Printf("[Telegram Bot] Erro ao enviar mensagem: %v", err)
+		return err
+	}
+	return nil
+}
+
+func (b *BotHandler) request(c tgbotapi.Chattable) {
+	sender := b.getSender()
+	if sender == nil {
+		return
+	}
+	if _, err := sender.Request(c); err != nil {
+		log.Printf("[Telegram Bot] Erro ao enviar requisição ao Telegram: %v", err)
+	}
+}
+
+func (b *BotHandler) sendMarkdownMessage(msg tgbotapi.MessageConfig) {
+	if err := b.send(msg); err != nil && msg.ParseMode != "" {
+		// Fallback em texto puro caso o parser Markdown do Telegram rejeite alguma formatação
+		msg.ParseMode = ""
+		_ = b.send(msg)
+	}
+}
+
 func (b *BotHandler) reply(chatID int64, text string) {
 	msg := tgbotapi.NewMessage(chatID, text)
-	_, _ = b.bot.Send(msg)
+	_ = b.send(msg)
 }
 
 func (b *BotHandler) replyMarkdown(chatID int64, text string) {
 	msg := tgbotapi.NewMessage(chatID, text)
 	msg.ParseMode = "Markdown"
-	_, _ = b.bot.Send(msg)
+	b.sendMarkdownMessage(msg)
 }

@@ -18,16 +18,19 @@
   // Sugestões populares para consulta rápida
   const quickSuggestions = ['Arroz', 'Feijão', 'Leite', 'Café', 'Azeite', 'Sabão em Pó'];
 
-  let searchTimeout: any;
+  let searchTimeout: ReturnType<typeof setTimeout> | undefined;
+  let searchSeq = 0;
 
   function handleInput(e: Event) {
     const val = (e.target as HTMLInputElement).value;
     query = val;
     clearTimeout(searchTimeout);
+    const reqSeq = ++searchSeq;
 
     if (val.trim().length === 0) {
       searchResults = [];
       showDropdown = false;
+      isSearching = false;
       return;
     }
 
@@ -36,41 +39,60 @@
     searchTimeout = setTimeout(async () => {
       try {
         const results = await api.searchProducts(val.trim());
-        searchResults = results;
+        if (reqSeq === searchSeq) {
+          searchResults = results;
+        }
       } catch (err) {
-        console.error('Erro buscando produtos:', err);
+        if (reqSeq === searchSeq) {
+          console.error('Erro buscando produtos:', err);
+        }
       } finally {
-        isSearching = false;
+        if (reqSeq === searchSeq) {
+          isSearching = false;
+        }
       }
     }, 220);
   }
 
   function handleSelect(product: CanonicalProduct) {
+    searchSeq++;
+    clearTimeout(searchTimeout);
     query = product.name;
+    isSearching = false;
     showDropdown = false;
     onselect(product);
   }
 
   function handleQuickSearch(term: string) {
+    clearTimeout(searchTimeout);
+    const reqSeq = ++searchSeq;
     query = term;
     isSearching = true;
     showDropdown = true;
     api.searchProducts(term)
       .then((results) => {
+        if (reqSeq !== searchSeq) return;
         searchResults = results;
         if (results.length > 0) {
           handleSelect(results[0]);
         }
       })
-      .catch((err) => console.error(err))
+      .catch((err) => {
+        if (reqSeq === searchSeq) console.error(err);
+      })
       .finally(() => {
-        isSearching = false;
+        if (reqSeq === searchSeq) {
+          isSearching = false;
+        }
       });
   }
 
   function handleClear() {
+    searchSeq++;
+    clearTimeout(searchTimeout);
     query = '';
     searchResults = [];
+    isSearching = false;
     showDropdown = false;
   }
 </script>
@@ -157,6 +179,14 @@
           </button>
         {/each}
       </div>
+    </div>
+  {:else if showDropdown && !isSearching && query.trim().length > 0}
+    <div
+      role="status"
+      aria-live="polite"
+      class="absolute z-50 left-0 right-0 mt-2 bg-[#0e131f] border border-[#232d44] rounded-xl shadow-xl px-4 py-4 text-center text-xs text-slate-400"
+    >
+      Nenhum produto encontrado para <span class="text-slate-200 font-medium">"{query.trim()}"</span>.
     </div>
   {/if}
 

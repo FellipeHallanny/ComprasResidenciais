@@ -349,7 +349,14 @@ export default function ConfirmPurchaseModal() {
               <View className="flex-row items-center justify-between mb-2">
                 <TextInput
                   value={item.raw_description}
-                  onChangeText={(text) => updateItem(idx, { raw_description: text })}
+                  onChangeText={(text) =>
+                    updateItem(idx, {
+                      raw_description: text,
+                      canonical_product_id: undefined,
+                      canonical_product_name: undefined,
+                      skip_auto_match: false,
+                    })
+                  }
                   placeholder="Descrição do produto"
                   placeholderTextColor="#64748b"
                   className="flex-1 bg-dark-900 border border-dark-700 text-white rounded-lg px-2.5 py-2 text-xs mr-2"
@@ -364,6 +371,31 @@ export default function ConfirmPurchaseModal() {
                   </TouchableOpacity>
                 )}
               </View>
+
+              {item.canonical_product_id ? (
+                <View className="flex-row items-center justify-between mb-2 px-1">
+                  <Text className="text-emerald-400 text-[10px] flex-1 mr-2" numberOfLines={1}>
+                    ● {item.canonical_product_name ? `Vinculado: ${item.canonical_product_name}` : 'Vinculado ao catálogo'}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      updateItem(idx, {
+                        canonical_product_id: undefined,
+                        canonical_product_name: undefined,
+                        skip_auto_match: true,
+                      })
+                    }
+                  >
+                    <Text className="text-slate-400 text-[10px] underline">Desvincular</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : item.skip_auto_match ? (
+                <View className="mb-2 px-1">
+                  <Text className="text-amber-400 text-[10px]">
+                    ● Será cadastrado como novo produto
+                  </Text>
+                </View>
+              ) : null}
 
               <View className="flex-row gap-2">
                 <View className="flex-1">

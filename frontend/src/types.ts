@@ -87,6 +87,8 @@ export interface PurchaseItem {
   normalized_price?: number;
   discount?: number; // desconto no item (R$)
   canonical_product_id?: string;
+  canonical_product_name?: string;
+  skip_auto_match?: boolean;
   created_at?: string;
 }
 

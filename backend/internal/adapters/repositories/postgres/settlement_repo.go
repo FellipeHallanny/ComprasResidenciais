@@ -8,6 +8,7 @@ import (
 	"ComprasResidenciais/internal/core/ports"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -173,8 +174,14 @@ func (r *settlementRepo) UpdateUserSplitConfig(ctx context.Context, userID uuid.
 		SET pix_key = $2, pix_key_type = $3, pix_city = $4, split_weight = $5, updated_at = $6
 		WHERE id = $1
 	`
-	_, err := r.pool.Exec(ctx, query, userID, pixKey, pixKeyType, pixCity, splitWeight, time.Now())
-	return err
+	res, err := r.pool.Exec(ctx, query, userID, pixKey, pixKeyType, pixCity, splitWeight, time.Now())
+	if err != nil {
+		return err
+	}
+	if res.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 // UpdatePurchaseShared atualiza a flag is_shared da compra
@@ -184,6 +191,12 @@ func (r *settlementRepo) UpdatePurchaseShared(ctx context.Context, purchaseID uu
 		SET is_shared = $2, updated_at = $3
 		WHERE id = $1
 	`
-	_, err := r.pool.Exec(ctx, query, purchaseID, isShared, time.Now())
-	return err
+	res, err := r.pool.Exec(ctx, query, purchaseID, isShared, time.Now())
+	if err != nil {
+		return err
+	}
+	if res.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }

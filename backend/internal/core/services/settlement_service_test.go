@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"testing"
+	"time"
 
 	"ComprasResidenciais/internal/core/domain"
 
@@ -11,9 +12,10 @@ import (
 )
 
 type mockSettlementRepo struct {
-	users       []domain.User
-	spendingMap map[uuid.UUID]float64
-	transfers   []domain.SettlementTransfer
+	users              []domain.User
+	spendingMap        map[uuid.UUID]float64
+	transfers          []domain.SettlementTransfer
+	listRecentCalls    int
 }
 
 func (m *mockSettlementRepo) GetCumulativeData(ctx context.Context) ([]domain.User, map[uuid.UUID]float64, []domain.SettlementTransfer, error) {
@@ -26,6 +28,7 @@ func (m *mockSettlementRepo) CreateTransfer(ctx context.Context, transfer *domai
 }
 
 func (m *mockSettlementRepo) ListRecentTransfers(ctx context.Context, limit int) ([]domain.SettlementTransfer, error) {
+	m.listRecentCalls++
 	return m.transfers, nil
 }
 
@@ -205,5 +208,62 @@ func TestSettlementService_BlockedUserKeepsPaidAmount(t *testing.T) {
 	}
 	if len(balance.SuggestedTransfers) != 2 {
 		t.Errorf("esperado 2 Pix sugeridos para C, obtido %d", len(balance.SuggestedTransfers))
+	}
+}
+
+func TestSettlementService_GetHouseholdBalance_ReusesTransfersNoExtraQuery(t *testing.T) {
+	userA := domain.User{ID: uuid.New(), Name: "A", SplitWeight: 1}
+	userB := domain.User{ID: uuid.New(), Name: "B", SplitWeight: 1}
+	t1 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+
+	repo := &mockSettlementRepo{
+		users:       []domain.User{userA, userB},
+		spendingMap: map[uuid.UUID]float64{userA.ID: 100},
+		transfers: []domain.SettlementTransfer{
+			{ID: uuid.New(), FromUserID: userB.ID, ToUserID: userA.ID, Amount: 20, TransferredAt: t1},
+			{ID: uuid.New(), FromUserID: userB.ID, ToUserID: userA.ID, Amount: 30, TransferredAt: t2},
+		},
+	}
+
+	balance, err := NewSettlementService(repo).GetHouseholdBalance(context.Background())
+	if err != nil {
+		t.Fatalf("erro inesperado: %v", err)
+	}
+	if repo.listRecentCalls != 0 {
+		t.Errorf("GetHouseholdBalance não deveria chamar ListRecentTransfers (chamou %d vezes)", repo.listRecentCalls)
+	}
+	if len(balance.RecentTransfers) != 2 || !balance.RecentTransfers[0].TransferredAt.Equal(t2) {
+		t.Errorf("esperado transferências recentes em ordem decrescente, obtido %+v", balance.RecentTransfers)
+	}
+}
+
+func TestSettlementService_CreateTransfer_DateValidation(t *testing.T) {
+	userA := uuid.New()
+	userB := uuid.New()
+	svc := NewSettlementService(&mockSettlementRepo{})
+
+	// Data simples YYYY-MM-DD deve ser aceita e preservada no dia correto
+	tr, err := svc.CreateTransfer(context.Background(), domain.CreateTransferRequest{
+		FromUserID:    userA,
+		ToUserID:      userB,
+		Amount:        50,
+		TransferredAt: "2026-11-15",
+	}, nil)
+	if err != nil {
+		t.Fatalf("esperado sucesso para YYYY-MM-DD, obtido erro: %v", err)
+	}
+	if tr.TransferredAt.Year() != 2026 || tr.TransferredAt.Month() != 11 || tr.TransferredAt.Day() != 15 {
+		t.Errorf("data gravada incorreta: %v", tr.TransferredAt)
+	}
+
+	// Data malformada deve falhar em vez de cair silenciosamente em time.Now()
+	if _, err := svc.CreateTransfer(context.Background(), domain.CreateTransferRequest{
+		FromUserID:    userA,
+		ToUserID:      userB,
+		Amount:        50,
+		TransferredAt: "nao-e-uma-data",
+	}, nil); err == nil {
+		t.Fatalf("esperado erro para data de transferência inválida")
 	}
 }

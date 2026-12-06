@@ -21,6 +21,8 @@ type Config struct {
 	PprofEnabled    bool    // Habilita rotas /debug/pprof/*
 	PprofUser       string  // Usuário para Basic Auth do pprof
 	PprofPassword   string  // Senha para Basic Auth do pprof
+	MetricsUser     string  // Usuário para Basic Auth de /metrics (padrão: "prometheus")
+	MetricsPassword string  // Senha para Basic Auth de /metrics (obrigatória em produção)
 }
 
 // LoadConfigFromEnv carrega a configuração de observabilidade a partir de variáveis de ambiente
@@ -83,6 +85,9 @@ func LoadConfigFromEnv() *Config {
 	pprofPassword := os.Getenv("PPROF_PASSWORD")
 	pprofEnabled := (os.Getenv("PPROF_ENABLED") == "true" || environment == "development") && pprofPassword != ""
 
+	metricsUser := cmp.Or(os.Getenv("METRICS_USER"), "prometheus")
+	metricsPassword := os.Getenv("METRICS_PASSWORD")
+
 	return &Config{
 		ServiceName:     serviceName,
 		ServiceVersion:  serviceVersion,
@@ -95,5 +100,7 @@ func LoadConfigFromEnv() *Config {
 		PprofEnabled:    pprofEnabled,
 		PprofUser:       pprofUser,
 		PprofPassword:   pprofPassword,
+		MetricsUser:     metricsUser,
+		MetricsPassword: metricsPassword,
 	}
 }

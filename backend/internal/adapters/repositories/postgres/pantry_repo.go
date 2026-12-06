@@ -372,6 +372,11 @@ func (r *pantryRepo) ListItemsPendingAlert(ctx context.Context, horizonDays int)
 		  AND pan.predicted_depletion_at IS NOT NULL
 		  AND pan.predicted_depletion_at <= (NOW() + ($1 || ' days')::INTERVAL)
 		  AND (pan.last_alerted_at IS NULL OR pan.last_alerted_at < CURRENT_DATE)
+		  AND NOT (
+		      pan.status = 'IN_STOCK'
+		      AND pan.manual_override_at IS NOT NULL
+		      AND (pan.last_purchased_at IS NULL OR pan.manual_override_at > pan.last_purchased_at)
+		  )
 		ORDER BY pan.predicted_depletion_at ASC;
 	`
 
@@ -475,21 +480,91 @@ func (r *pantryRepo) GetProductPurchaseHistory(ctx context.Context, canonicalPro
 	return points, nil
 }
 
-func (r *pantryRepo) GetAllCanonicalProductIDs(ctx context.Context) ([]uuid.UUID, error) {
-	query := `SELECT id FROM canonical_products ORDER BY name ASC;`
+func (r *pantryRepo) GetAllProductsPurchaseHistory(ctx context.Context) (map[uuid.UUID][]ports.ProductPurchasePoint, error) {
+	query := `
+		SELECT
+			pi.canonical_product_id,
+			p.purchased_at,
+			SUM(pi.total_units),
+			SUM(pi.quantity),
+			MAX(pi.package_size),
+			MAX(pi.package_unit)
+		FROM purchase_items pi
+		JOIN purchases p ON p.id = pi.purchase_id
+		WHERE pi.canonical_product_id IS NOT NULL AND p.status = 'CONFIRMED'
+		GROUP BY pi.canonical_product_id, p.id, p.purchased_at
+		ORDER BY pi.canonical_product_id, p.purchased_at ASC;
+	`
 	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query all canonical products: %w", err)
+		return nil, fmt.Errorf("failed to query all products purchase history: %w", err)
 	}
 	defer rows.Close()
 
-	var ids []uuid.UUID
+	history := make(map[uuid.UUID][]ports.ProductPurchasePoint)
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		var canonicalID uuid.UUID
+		var pt ports.ProductPurchasePoint
+		if err := rows.Scan(
+			&canonicalID,
+			&pt.PurchasedAt,
+			&pt.TotalUnits,
+			&pt.Quantity,
+			&pt.PackageSize,
+			&pt.PackageUnit,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan product purchase point: %w", err)
 		}
-		ids = append(ids, id)
+		history[canonicalID] = append(history[canonicalID], pt)
 	}
-	return ids, nil
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed iterating products purchase history: %w", err)
+	}
+
+	return history, nil
+}
+
+func (r *pantryRepo) ListAllPantryItems(ctx context.Context) (map[uuid.UUID]*domain.PantryItem, error) {
+	query := `
+		SELECT
+			id, canonical_product_id, is_monitored, status, avg_cycle_days,
+			daily_consumption_rate, last_purchased_at, last_purchase_quantity,
+			predicted_depletion_at, alert_threshold_days, last_alerted_at, manual_override_at,
+			created_at, updated_at
+		FROM pantry_items;
+	`
+	rows, err := r.pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list all pantry items: %w", err)
+	}
+	defer rows.Close()
+
+	items := make(map[uuid.UUID]*domain.PantryItem)
+	for rows.Next() {
+		item := &domain.PantryItem{}
+		if err := rows.Scan(
+			&item.ID,
+			&item.CanonicalProductID,
+			&item.IsMonitored,
+			&item.Status,
+			&item.AvgCycleDays,
+			&item.DailyConsumptionRate,
+			&item.LastPurchasedAt,
+			&item.LastPurchaseQuantity,
+			&item.PredictedDepletionAt,
+			&item.AlertThresholdDays,
+			&item.LastAlertedAt,
+			&item.ManualOverrideAt,
+			&item.CreatedAt,
+			&item.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan pantry item: %w", err)
+		}
+		items[item.CanonicalProductID] = item
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed iterating pantry items: %w", err)
+	}
+
+	return items, nil
 }

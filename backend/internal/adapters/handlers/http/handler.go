@@ -89,6 +89,17 @@ type HTTPHandler struct {
 	storeRepo         ports.StoreRepository
 	cnpjService       ports.CNPJService
 	cepService        ports.CEPService
+	limiters          []*IPRateLimiter
+}
+
+// Close encerra as goroutines de limpeza dos rate limiters registrados no handler.
+func (h *HTTPHandler) Close() {
+	for _, l := range h.limiters {
+		if l != nil {
+			l.Close()
+		}
+	}
+	h.limiters = nil
 }
 
 func NewHTTPHandler(
@@ -122,8 +133,10 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 	r.Use(CORSMiddleware())
 
 	// Limitadores de taxa por IP para prevenção de força bruta e DoS
+	h.Close()
 	authLimiter := NewIPRateLimiter(rate.Every(12*time.Second), 5)  // ~5 requisições/minuto com burst 5
 	uploadLimiter := NewIPRateLimiter(rate.Every(6*time.Second), 5) // ~10 uploads/minuto com burst 5
+	h.limiters = []*IPRateLimiter{authLimiter, uploadLimiter}
 
 	api := r.Group("/api/v1")
 	{
@@ -147,7 +160,7 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 
 			// Usuários / Moradores
 			protected.GET("/users", h.listUsers)
-			protected.POST("/users", h.createUser)
+			protected.POST("/users", RequireAdminMiddleware(), h.createUser)
 			protected.PUT("/users/:id", h.updateUser)
 			protected.DELETE("/users/:id", RequireAdminMiddleware(), h.deleteUser)
 			protected.POST("/users/:id/telegram-token", h.generateTelegramToken)
@@ -156,8 +169,8 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			// Estabelecimentos, CNPJ & CEP
 			protected.GET("/stores", h.listStores)
 			protected.POST("/stores", h.createStore)
-			protected.PUT("/stores/:id", h.updateStore)
-			protected.DELETE("/stores/:id", h.deleteStore)
+			protected.PUT("/stores/:id", RequireAdminMiddleware(), h.updateStore)
+			protected.DELETE("/stores/:id", RequireAdminMiddleware(), h.deleteStore)
 			protected.GET("/cnpj/:cnpj", h.lookupCNPJ)
 			protected.GET("/cep/:cep", h.lookupCEP)
 
@@ -897,6 +910,10 @@ func (h *HTTPHandler) processFiscalKey(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
+	if errors.Is(err, domain.ErrSefazNotImplemented) {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": domain.ErrSefazNotImplemented.Error()})
+		return
+	}
 	if err != nil {
 		observability.ReceiptProcessingTotal.WithLabelValues("sefaz", "error").Inc()
 		observability.ErrorsTotal.WithLabelValues("external_api").Inc()
@@ -1492,6 +1509,10 @@ func (h *HTTPHandler) updateUserSplitConfig(c *gin.Context) {
 	}
 
 	if err := h.settlementService.UpdateUserSplitConfig(c.Request.Context(), id, req); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, domain.ErrUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Morador não encontrado"})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -1509,6 +1530,8 @@ func (h *HTTPHandler) updateUserSplitConfig(c *gin.Context) {
 // @Param        request  body      domain.TogglePurchaseSharedRequest  true  "Status compartilhado"
 // @Success      200      {object}  MessageResponse
 // @Failure      400      {object}  ErrorResponse
+// @Failure      403      {object}  ErrorResponse  "Acesso negado"
+// @Failure      404      {object}  ErrorResponse  "Compra não encontrada"
 // @Router       /purchases/{id}/shared [patch]
 func (h *HTTPHandler) updatePurchaseShared(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
@@ -1523,7 +1546,32 @@ func (h *HTTPHandler) updatePurchaseShared(c *gin.Context) {
 		return
 	}
 
+	user := GetCurrentUser(c)
+	if user == nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Acesso não autorizado: usuário não identificado"})
+		return
+	}
+	if user.Role != domain.UserRoleAdmin {
+		purchase, err := h.purchaseService.GetPurchase(c.Request.Context(), id)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, domain.ErrPurchaseNotFound) || strings.Contains(err.Error(), "não encontrada") {
+				c.JSON(http.StatusNotFound, gin.H{"error": "Compra não encontrada"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao verificar permissão da compra"})
+			return
+		}
+		if !canActOn(c, purchase.UserID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Acesso negado: apenas o comprador ou um administrador pode alterar o compartilhamento desta compra"})
+			return
+		}
+	}
+
 	if err := h.settlementService.UpdatePurchaseShared(c.Request.Context(), id, req.IsShared); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, domain.ErrPurchaseNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Compra não encontrada"})
+			return
+		}
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

@@ -298,14 +298,17 @@ export default function ManageHouseholdModal() {
                   </Text>
                 ) : null}
               </View>
-              <TouchableOpacity onPress={() => handleDeleteStore(s)} className="p-2">
-                <Trash2 size={15} color="#f43f5e" />
-              </TouchableOpacity>
+              {isAdmin && (
+                <TouchableOpacity onPress={() => handleDeleteStore(s)} className="p-2">
+                  <Trash2 size={15} color="#f43f5e" />
+                </TouchableOpacity>
+              )}
             </View>
           ))}
         </>
       ) : (
         <>
+          {isAdmin && (
           <View className="bg-dark-800 border border-dark-700 rounded-2xl p-4 mb-4">
             <Text className="text-white font-bold text-sm mb-3">Novo Morador</Text>
 
@@ -377,6 +380,7 @@ export default function ManageHouseholdModal() {
               )}
             </TouchableOpacity>
           </View>
+          )}
 
           {users.map((u) => (
             <View

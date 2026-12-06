@@ -549,20 +549,46 @@ func (r *productRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.Canoni
 	return &p, nil
 }
 
-func (r *productRepo) FindNearestByEmbedding(ctx context.Context, vec pgvector.Vector, minSimilarity float32) (*domain.CanonicalProduct, float32, error) {
+func (r *productRepo) FindNearestByEmbedding(ctx context.Context, vec pgvector.Vector, baseUnit string, minSimilarity float32) (*domain.CanonicalProduct, float32, error) {
+	trimmedUnit := strings.TrimSpace(baseUnit)
 	query := `
 		SELECT id, name, COALESCE(category, 'Geral'), base_unit, created_at, updated_at,
 		       1 - (embedding <=> $1) AS similarity
 		FROM canonical_products
 		WHERE embedding IS NOT NULL
+		  AND ($2 = '' OR LOWER(base_unit) = LOWER($2))
 		ORDER BY embedding <=> $1 ASC
 		LIMIT 1
 	`
 	var p domain.CanonicalProduct
 	var similarity float32
-	err := r.pool.QueryRow(ctx, query, vec).Scan(
-		&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt, &similarity,
-	)
+	var err error
+
+	if trimmedUnit != "" {
+		// Com filtro de base_unit, o HNSW padrão (ef_search=40) pode esgotar os vizinhos
+		// antes de encontrar o mais próximo na mesma unidade; iterative_scan continua buscando.
+		tx, txErr := r.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		if txErr != nil {
+			return nil, 0, txErr
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+
+		if _, setErr := tx.Exec(ctx, `SET LOCAL hnsw.iterative_scan = strict_order`); setErr != nil {
+			// Fallback seguro caso o banco rode pgvector < 0.8 sem iterative_scan
+			_ = tx.Rollback(ctx)
+			err = r.pool.QueryRow(ctx, query, vec, trimmedUnit).Scan(
+				&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt, &similarity,
+			)
+		} else {
+			err = tx.QueryRow(ctx, query, vec, trimmedUnit).Scan(
+				&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt, &similarity,
+			)
+		}
+	} else {
+		err = r.pool.QueryRow(ctx, query, vec, trimmedUnit).Scan(
+			&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt, &similarity,
+		)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
@@ -572,23 +598,29 @@ func (r *productRepo) FindNearestByEmbedding(ctx context.Context, vec pgvector.V
 	return &p, similarity, nil
 }
 
-func (r *productRepo) FindByNormalizedName(ctx context.Context, normalizedName string) (*domain.CanonicalProduct, error) {
+const (
+	sqlAccentFrom = "ÁÀÂÃÄáàâãäÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇç"
+	sqlAccentTo   = "AAAAAaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCc"
+)
+
+func (r *productRepo) FindByNormalizedName(ctx context.Context, normalizedName, baseUnit string) (*domain.CanonicalProduct, error) {
 	normalizedName = strings.TrimSpace(normalizedName)
 	if normalizedName == "" {
 		return nil, pgx.ErrNoRows
 	}
-	query := `
+	query := fmt.Sprintf(`
 		SELECT id, name, COALESCE(category, 'Geral'), base_unit, created_at, updated_at
 		FROM canonical_products
 		WHERE LOWER(TRIM(regexp_replace(
-			translate(name, 'ÁÀÂÃÄáàâãäÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇç', 'AAAAAaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCc'),
+			translate(name, '%s', '%s'),
 			'[^a-zA-Z0-9]+', ' ', 'g'
 		))) = $1
+		  AND ($2 = '' OR LOWER(base_unit) = LOWER($2))
 		ORDER BY created_at ASC
 		LIMIT 1
-	`
+	`, sqlAccentFrom, sqlAccentTo)
 	var p domain.CanonicalProduct
-	err := r.pool.QueryRow(ctx, query, normalizedName).Scan(
+	err := r.pool.QueryRow(ctx, query, normalizedName, strings.TrimSpace(baseUnit)).Scan(
 		&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -597,12 +629,13 @@ func (r *productRepo) FindByNormalizedName(ctx context.Context, normalizedName s
 	return &p, nil
 }
 
-func (r *productRepo) SearchSemantic(ctx context.Context, vec pgvector.Vector, limit int) ([]domain.CanonicalProduct, error) {
+func (r *productRepo) SearchSemantic(ctx context.Context, vec pgvector.Vector, minSimilarity float32, limit int) ([]domain.CanonicalProduct, error) {
 	if limit <= 0 {
 		limit = 10
 	}
 	query := `
-		SELECT id, name, COALESCE(category, 'Geral'), base_unit, created_at, updated_at
+		SELECT id, name, COALESCE(category, 'Geral'), base_unit, created_at, updated_at,
+		       1 - (embedding <=> $1) AS similarity
 		FROM canonical_products
 		WHERE embedding IS NOT NULL
 		ORDER BY embedding <=> $1 ASC
@@ -617,8 +650,12 @@ func (r *productRepo) SearchSemantic(ctx context.Context, vec pgvector.Vector, l
 	prods := make([]domain.CanonicalProduct, 0, limit)
 	for rows.Next() {
 		var p domain.CanonicalProduct
-		if err := rows.Scan(&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		var similarity float32
+		if err := rows.Scan(&p.ID, &p.Name, &p.Category, &p.BaseUnit, &p.CreatedAt, &p.UpdatedAt, &similarity); err != nil {
 			return nil, err
+		}
+		if minSimilarity > 0 && similarity < minSimilarity {
+			continue
 		}
 		prods = append(prods, p)
 	}
@@ -626,13 +663,33 @@ func (r *productRepo) SearchSemantic(ctx context.Context, vec pgvector.Vector, l
 }
 
 func (r *productRepo) SearchByName(ctx context.Context, queryStr string) ([]domain.CanonicalProduct, error) {
-	query := `
-		SELECT id, name, COALESCE(category, 'Geral'), base_unit, created_at, updated_at 
-		FROM canonical_products 
-		WHERE name ILIKE '%' || $1 || '%' 
-		ORDER BY name ASC 
+	query := fmt.Sprintf(`
+		WITH norm AS (
+			SELECT LOWER(TRIM(translate($1, '%[1]s', '%[2]s'))) AS q
+		)
+		SELECT cp.id, cp.name, COALESCE(cp.category, 'Geral'), cp.base_unit, cp.created_at, cp.updated_at
+		FROM canonical_products cp, norm
+		WHERE norm.q <> '' AND (
+			strpos(LOWER(translate(cp.name, '%[1]s', '%[2]s')), norm.q) > 0
+			OR strpos(LOWER(translate(COALESCE(cp.category, ''), '%[1]s', '%[2]s')), norm.q) > 0
+			OR EXISTS (
+				SELECT 1
+				FROM purchase_items pi
+				JOIN purchases p ON p.id = pi.purchase_id
+				WHERE pi.canonical_product_id = cp.id
+				  AND p.status = 'CONFIRMED'
+				  AND strpos(LOWER(translate(pi.raw_description, '%[1]s', '%[2]s')), norm.q) > 0
+			)
+		)
+		ORDER BY
+			CASE
+				WHEN starts_with(LOWER(translate(cp.name, '%[1]s', '%[2]s')), norm.q) THEN 0
+				WHEN strpos(LOWER(translate(cp.name, '%[1]s', '%[2]s')), norm.q) > 0 THEN 1
+				ELSE 2
+			END ASC,
+			cp.name ASC
 		LIMIT 20
-	`
+	`, sqlAccentFrom, sqlAccentTo)
 	rows, err := r.pool.Query(ctx, query, queryStr)
 	if err != nil {
 		return nil, err
@@ -827,9 +884,13 @@ func (r *purchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*doma
 	}
 
 	itemQuery := `
-		SELECT id, purchase_id, raw_description, quantity, package_size, package_unit,
-		       total_units, total_price, unit_price, normalized_price, COALESCE(discount, 0), canonical_product_id, created_at
-		FROM purchase_items WHERE purchase_id = $1 ORDER BY created_at ASC
+		SELECT pi.id, pi.purchase_id, pi.raw_description, pi.quantity, pi.package_size, pi.package_unit,
+		       pi.total_units, pi.total_price, pi.unit_price, pi.normalized_price, COALESCE(pi.discount, 0),
+		       pi.canonical_product_id, COALESCE(cp.name, ''), pi.created_at
+		FROM purchase_items pi
+		LEFT JOIN canonical_products cp ON cp.id = pi.canonical_product_id
+		WHERE pi.purchase_id = $1
+		ORDER BY pi.created_at ASC
 	`
 	rows, err := r.pool.Query(ctx, itemQuery, id)
 	if err != nil {
@@ -842,7 +903,8 @@ func (r *purchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*doma
 		var item domain.PurchaseItem
 		if err := rows.Scan(
 			&item.ID, &item.PurchaseID, &item.RawDescription, &item.Quantity, &item.PackageSize, &item.PackageUnit,
-			&item.TotalUnits, &item.TotalPrice, &item.UnitPrice, &item.NormalizedPrice, &item.Discount, &item.CanonicalProductID, &item.CreatedAt,
+			&item.TotalUnits, &item.TotalPrice, &item.UnitPrice, &item.NormalizedPrice, &item.Discount,
+			&item.CanonicalProductID, &item.CanonicalProductName, &item.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
