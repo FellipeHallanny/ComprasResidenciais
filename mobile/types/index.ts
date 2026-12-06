@@ -33,8 +33,33 @@ export interface Store {
   updated_at: string;
 }
 
+export interface CNPJDetails {
+  cnpj: string;
+  formatted_cnpj: string;
+  razao_social: string;
+  nome_fantasia?: string;
+  formatted_address: string;
+}
+
+export interface CEPDetails {
+  cep: string;
+  formatted_cep: string;
+  logradouro: string;
+  bairro: string;
+  localidade: string;
+  uf: string;
+  formatted_address: string;
+}
+
 export type PurchaseStatus = 'DRAFT' | 'CONFIRMED';
-export type PurchaseOrigin = 'MANUAL' | 'LLM_UPLOAD' | 'SEFAZ' | 'VOICE' | 'TELEGRAM';
+export type PurchaseOrigin = 'MANUAL' | 'LLM' | 'LLM_UPLOAD' | 'SEFAZ' | 'VOICE' | 'TELEGRAM';
+
+export interface NoPurchaseAudioResponse {
+  status: string;
+  message: string;
+}
+
+export type UploadReceiptResponse = Purchase | NoPurchaseAudioResponse;
 
 export interface PurchaseItem {
   id?: string;
@@ -70,6 +95,16 @@ export interface Purchase {
   store?: Store;
 }
 
+export interface DeletePurchaseResponse {
+  message: string;
+  id: string;
+}
+
+export interface DeletePurchaseItemResponse {
+  message: string;
+  purchase: Purchase;
+}
+
 export interface StoreShareMetric {
   store_name: string;
   total_spent: number;
@@ -90,6 +125,60 @@ export interface CanonicalProduct {
   base_unit: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface CatalogItemView {
+  id: string;
+  name: string;
+  category: string;
+  base_unit: string;
+  lowest_price_per_unit: number;
+  cheapest_store_name: string;
+  cheapest_store_id?: string;
+  cheapest_store_address?: string;
+  cheapest_package_info?: string;
+  cheapest_purchase_date?: string;
+  last_purchased_at?: string;
+  created_at?: string;
+  total_purchases: number;
+}
+
+export interface RecentItemPurchase {
+  purchase_id: string;
+  purchased_at: string;
+  store_name: string;
+  buyer_name: string;
+  raw_description: string;
+  package_info: string;
+  normalized_price: number;
+  total_price: number;
+}
+
+export interface PriceComparisonView {
+  canonical_product_id: string;
+  product_name: string;
+  base_unit: string;
+  lowest_price_per_unit: number;
+  highest_price_per_unit: number;
+  average_price_per_unit: number;
+  cheapest_store_name: string;
+  cheapest_purchase_date: string;
+  max_savings_percentage: number;
+  best_month_period: string;
+  recent_purchases: RecentItemPurchase[];
+}
+
+export interface PeriodMetric {
+  period_label: string;
+  average_price: number;
+  total_count: number;
+}
+
+export interface MonthlyPriceOscillation {
+  canonical_product_id: string;
+  product_name: string;
+  base_unit: string;
+  periods: PeriodMetric[];
 }
 
 export type PantryItemStatus = 'IN_STOCK' | 'RUNNING_LOW' | 'OUT_OF_STOCK';
@@ -163,12 +252,31 @@ export interface HouseholdBalanceView {
   recent_transfers: SettlementTransfer[];
 }
 
+export interface CreateTransferRequest {
+  from_user_id: string;
+  to_user_id: string;
+  amount: number;
+  payment_method?: string;
+  tx_id?: string;
+  notes?: string;
+  transferred_at?: string;
+}
+
+export interface UpdateUserSplitConfigRequest {
+  pix_key: string;
+  pix_key_type: 'CPF' | 'EMAIL' | 'PHONE' | 'EVP';
+  pix_city: string;
+  split_weight: number;
+}
+
 export interface ShoppingListItem {
   id: string;
+  canonical_product_id?: string;
   product_name: string;
   quantity: number;
   unit: string;
   preferred_store?: string;
+  preferred_store_address?: string;
   estimated_price?: number;
   is_checked: boolean;
 }

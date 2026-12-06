@@ -4,7 +4,8 @@ Itens adiados durante o deploy (Fly.io `sjc` + Cloudflare Pages + Supabase `us-w
 
 ## Backend (Fly.io)
 
-- [ ] **Bot do Telegram**: produção subiu sem `TELEGRAM_BOT_TOKEN`. Criar um bot só para produção no @BotFather e cadastrar com `fly secrets set TELEGRAM_BOT_TOKEN=...` (não reusar o token de dev: dois processos com o mesmo token geram erro 409 e perda de mensagens).
+- [x] **Bot do Telegram**: produção usa `@pechincha_prod_bot`, token próprio em `fly secrets` (não reusar o token de dev: dois processos com o mesmo token geram erro 409 e perda de mensagens).
+- [x] **Conta Fly em trial**: a máquina era parada após 5 min ("Trial machine stopping"). Forma de pagamento adicionada; a máquina agora roda contínua (API e bot).
 - [x] **CORS**: `CORS_ALLOWED_ORIGINS=https://pechincha-as2.pages.dev` (o nome `pechincha.pages.dev` já era de outra conta). Se um dia usar domínio próprio, incluí-lo aqui com `fly secrets set`.
 
 ## Frontend (Cloudflare Pages)

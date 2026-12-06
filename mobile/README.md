@@ -1,16 +1,18 @@
 # Pechincha Mobile 📱
 
-Aplicativo nativo para **Android** e **iOS** desenvolvido com **React Native**, **Expo SDK 52**, **Expo Router** e **NativeWind (Tailwind CSS)**, totalmente integrado à API REST em Go do Pechincha.
+Aplicativo nativo para **Android** e **iOS** desenvolvido com **React Native**, **Expo SDK 58**, **Expo Router** e **NativeWind (Tailwind CSS)**, alinhado às funcionalidades do frontend web e integrado à API REST em Go do Pechincha.
 
 ---
 
 ## 🚀 Funcionalidades Mobile
 
-1. **Scanner NFC-e de Alta Performance**: Leitor de QR Code de cupons fiscais integrado com a câmera nativa e Google ML Kit.
-2. **Entrada de Compras por Voz (IA Gemini)**: Gravação de áudio compactado enviada diretamente para a IA multimodal no backend Go.
-3. **Modo Supermercado Offline-First**: Lista de compras e conferência de itens com cache local, funcionando mesmo em áreas sem sinal 4G/5G dentro de atacarejos.
-4. **Controle de Despensa Doméstica**: Ajuste rápido de quantidades de mantimentos e monitoramento de estoque mínimo.
-5. **Divisão de Despesas & Acertos PIX**: Cálculo automático de quem deve para quem na casa e geração/cópia de código PIX (BRCode).
+1. **Autenticação & Configuração Inicial**: Login global protegendo todas as abas, setup do administrador inicial (`/auth/setup-admin`), validação automática de sessão (`/auth/me`) e configuração da URL da API direto no app.
+2. **Scanner NFC-e & Foto de Cupom (IA)**: Leitura de QR Code de cupons fiscais (com validação IBGE + módulo 11) e captura de foto do cupom via `expo-camera`, com tela dedicada de conferência e confirmação de rascunho (`DRAFT` → `CONFIRMED`).
+3. **Compras por Voz (IA Gemini) & Cadastro Manual**: Gravação de áudio via `expo-audio` enviada para extração multimodal no backend, além de cadastro manual, detalhes da nota, alternância de rateio (`is_shared`) e exclusão administrativa.
+4. **Comparador de Preços, Lojas & Moradores**: Busca semântica (`pgvector`), card de menor preço/economia e oscilação mensal, além de gestão de estabelecimentos (com consulta de CNPJ/CEP) e moradores.
+5. **Lista de Compras Inteligente (Offline-First)**: Integrada ao catálogo real (`/analytics/catalog-prices`) e aos alertas da despensa, com cache local no `AsyncStorage` para uso sem sinal no supermercado, agrupamento por loja mais barata e compartilhamento.
+6. **Despensa Inteligente**: Monitoramento ativo por produto, previsão de dias restantes, busca, filtros por status/categoria, recálculo sob demanda e envio direto para a lista de compras.
+7. **Divisão de Despesas & Acertos Pix**: Balanço líquido da casa, configuração de chave Pix e peso de rateio, cópia direta para a área de transferência (`expo-clipboard`), QR Code Pix em SVG, registro de pagamentos e histórico de quitações.
 
 ---
 
@@ -25,22 +27,20 @@ cd mobile
 npm install
 ```
 
-> **Dica**: No Windows com PowerShell restrito, use `cmd /c npm install` se necessário.
+> **Dica**: No Windows com PowerShell restrito, use `npm.cmd install` ou `cmd /c npm install`.
 
 ---
 
 ### 2. Configurar a Conexão com o Backend Go
 
-Por padrão, o app detecta automaticamente:
-* Emulador Android: `http://10.0.2.2:8080/api/v1`
-* Simulador iOS: `http://localhost:8080/api/v1`
+A ordem de resolução da URL da API é:
 
-Se for rodar no **seu celular físico conectado na mesma rede Wi-Fi**, crie um arquivo `mobile/.env.local`:
-
-```env
-EXPO_PUBLIC_API_URL=http://SEU_IP_LOCAL:8080/api/v1
-```
-*(Substitua `SEU_IP_LOCAL` pelo IP do seu computador na rede local, por exemplo `192.168.1.15`).*
+1. **URL customizada no app** (toque no endereço do servidor na tela de login ou no topo da tela inicial).
+2. Variável de ambiente `EXPO_PUBLIC_API_URL` (em `mobile/.env.local`):
+   ```env
+   EXPO_PUBLIC_API_URL=http://SEU_IP_LOCAL:8080/api/v1
+   ```
+3. Detecção automática em desenvolvimento: host do Expo (`hostUri`), `http://10.0.2.2:8080/api/v1` no emulador Android ou `http://localhost:8080/api/v1` no iOS/Web.
 
 ---
 
@@ -50,29 +50,31 @@ EXPO_PUBLIC_API_URL=http://SEU_IP_LOCAL:8080/api/v1
 npx expo start
 ```
 
-* **No Celular Físico**: Baixe o aplicativo **Expo Go** (disponível gratuitamente na [Google Play Store](https://play.google.com/store/apps/details?id=host.exp.exponent) e na [Apple App Store](https://apps.apple.com/app/expo-go/id982107779)). Abra a câmera do celular ou o app Expo Go e aponte para o QR Code gerado no terminal!
-* **No Emulador Android**: Pressione `a` no terminal.
-* **No Simulador iOS** (se estiver em Mac): Pressione `i` no terminal.
+* **Celular físico**: abra o app **Expo Go** (Google Play / App Store) e escaneie o QR Code do terminal.
+* **Emulador Android**: pressione `a`.
+* **Simulador iOS (Mac)**: pressione `i`.
+
+---
+
+## 🧪 Verificações e Testes
+
+Dentro da pasta `mobile/`:
+
+```bash
+npx tsc --noEmit
+npm test
+```
 
 ---
 
 ## 📦 Gerando Builds Oficiais para as Lojas (EAS Build)
 
-Com o **EAS (Expo Application Services)**, você pode compilar tanto para **Android (APK / AAB)** quanto para **iOS (IPA para App Store)** diretamente na nuvem da Expo, sem precisar de um Mac físico na sua máquina:
+Com o **EAS (Expo Application Services)** você compila **Android (APK / AAB)** e **iOS (IPA)** na nuvem:
 
-1. Instale o CLI do EAS:
-   ```bash
-   npm install -g eas-cli
-   ```
-2. Faça login na sua conta Expo:
-   ```bash
-   eas login
-   ```
-3. Configure o projeto:
-   ```bash
-   eas build:configure
-   ```
-4. Gere o build:
-   * **Android APK de teste**: `eas build -p android --profile preview`
-   * **iOS (na nuvem)**: `eas build -p ios --profile preview`
-   * **Produção (Google Play / App Store)**: `eas build --platform all`
+```bash
+npm install -g eas-cli
+eas login
+eas build:configure
+eas build -p android --profile preview
+eas build --platform all
+```
