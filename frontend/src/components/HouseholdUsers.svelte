@@ -273,7 +273,8 @@
     {/if}
 
   <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <!-- Form to add/edit user -->
+    <!-- Form to add/edit user (criação exclusiva de ADMIN; MEMBER só edita o próprio perfil) -->
+    {#if auth.isAdmin || editingUser}
     <div class="bg-[#0e131f] border border-[#1b2234] p-5 rounded-xl h-fit shadow-xs">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-xs sm:text-sm font-semibold text-white flex items-center gap-2">
@@ -479,9 +480,10 @@
         </div>
       </form>
     </div>
+    {/if}
 
     <!-- Users Table/List -->
-    <div class="lg:col-span-2 bg-[#0e131f] border border-[#1b2234] rounded-xl overflow-hidden shadow-xs">
+    <div class="{auth.isAdmin || editingUser ? 'lg:col-span-2' : 'lg:col-span-3'} bg-[#0e131f] border border-[#1b2234] rounded-xl overflow-hidden shadow-xs">
       <div class="p-4 border-b border-[#1b2234] flex justify-between items-center bg-[#090d16]">
         <span class="text-xs font-medium text-slate-400">Moradores Registrados ({userList.length})</span>
       </div>
@@ -550,34 +552,36 @@
               </div>
 
               <div class="flex items-center gap-1.5 shrink-0 ml-2">
-                {#if u.telegram_chat_id}
+                {#if auth.isAdmin || u.id === auth.currentUser?.id}
+                  {#if u.telegram_chat_id}
+                    <button
+                      onclick={() => handleUnlinkTelegram(u)}
+                      class="p-1.5 rounded-md bg-[#182030] hover:bg-rose-500/10 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus:outline-none"
+                      title="Desvincular Telegram"
+                      aria-label="Desvincular Telegram de {u.name}"
+                    >
+                      <Unlink class="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  {:else}
+                    <button
+                      onclick={() => openTelegramModal(u)}
+                      class="p-1.5 rounded-md bg-[#182030] hover:bg-sky-500/10 text-slate-400 hover:text-sky-400 transition-colors cursor-pointer focus:outline-none"
+                      title="Conectar ao Bot do Telegram"
+                      aria-label="Conectar Telegram para {u.name}"
+                    >
+                      <Send class="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  {/if}
+
                   <button
-                    onclick={() => handleUnlinkTelegram(u)}
-                    class="p-1.5 rounded-md bg-[#182030] hover:bg-rose-500/10 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus:outline-none"
-                    title="Desvincular Telegram"
-                    aria-label="Desvincular Telegram de {u.name}"
+                    onclick={() => startEdit(u)}
+                    class="p-1.5 rounded-md bg-[#182030] hover:bg-amber-500/10 text-slate-400 hover:text-amber-400 transition-colors cursor-pointer focus:outline-none"
+                    title="Editar Morador"
+                    aria-label="Editar {u.name}"
                   >
-                    <Unlink class="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                {:else}
-                  <button
-                    onclick={() => openTelegramModal(u)}
-                    class="p-1.5 rounded-md bg-[#182030] hover:bg-sky-500/10 text-slate-400 hover:text-sky-400 transition-colors cursor-pointer focus:outline-none"
-                    title="Conectar ao Bot do Telegram"
-                    aria-label="Conectar Telegram para {u.name}"
-                  >
-                    <Send class="w-3.5 h-3.5" aria-hidden="true" />
+                    <Pencil class="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 {/if}
-
-                <button
-                  onclick={() => startEdit(u)}
-                  class="p-1.5 rounded-md bg-[#182030] hover:bg-amber-500/10 text-slate-400 hover:text-amber-400 transition-colors cursor-pointer focus:outline-none"
-                  title="Editar Morador"
-                  aria-label="Editar {u.name}"
-                >
-                  <Pencil class="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
 
                 {#if auth.isAdmin && u.id !== auth.currentUser?.id}
                   <button

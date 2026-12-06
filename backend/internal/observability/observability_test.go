@@ -140,3 +140,63 @@ func TestObservabilityMiddlewareAndMetrics(t *testing.T) {
 		t.Fatalf("Esperado 200 OK para pprof com credenciais, recebido %d", wPprofAuth.Code)
 	}
 }
+
+func TestObservabilityMetricsProtectionInProduction(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx := context.Background()
+
+	t.Run("desabilitado em producao sem METRICS_PASSWORD", func(t *testing.T) {
+		obs, err := Setup(ctx, &Config{
+			ServiceName: "test-prod",
+			Environment: "production",
+			LogLevel:    slog.LevelInfo,
+			LogFormat:   "json",
+		})
+		if err != nil {
+			t.Fatalf("Setup falhou: %v", err)
+		}
+		defer func() { _ = obs.Shutdown(ctx) }()
+
+		r := gin.New()
+		obs.RegisterRoutes(r)
+
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodGet, "/metrics", nil)
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("esperado 404 para /metrics em produção sem senha, obtido %d", w.Code)
+		}
+	})
+
+	t.Run("protegido por Basic Auth em producao com METRICS_PASSWORD", func(t *testing.T) {
+		obs, err := Setup(ctx, &Config{
+			ServiceName:     "test-prod",
+			Environment:     "production",
+			LogLevel:        slog.LevelInfo,
+			LogFormat:       "json",
+			MetricsPassword: "metrics-secret",
+		})
+		if err != nil {
+			t.Fatalf("Setup falhou: %v", err)
+		}
+		defer func() { _ = obs.Shutdown(ctx) }()
+
+		r := gin.New()
+		obs.RegisterRoutes(r)
+
+		wNoAuth := httptest.NewRecorder()
+		reqNoAuth, _ := http.NewRequest(http.MethodGet, "/metrics", nil)
+		r.ServeHTTP(wNoAuth, reqNoAuth)
+		if wNoAuth.Code != http.StatusUnauthorized {
+			t.Fatalf("esperado 401 sem credenciais, obtido %d", wNoAuth.Code)
+		}
+
+		wAuth := httptest.NewRecorder()
+		reqAuth, _ := http.NewRequest(http.MethodGet, "/metrics", nil)
+		reqAuth.SetBasicAuth("prometheus", "metrics-secret")
+		r.ServeHTTP(wAuth, reqAuth)
+		if wAuth.Code != http.StatusOK {
+			t.Fatalf("esperado 200 com Basic Auth válido, obtido %d", wAuth.Code)
+		}
+	})
+}

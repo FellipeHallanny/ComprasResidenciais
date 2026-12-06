@@ -25,7 +25,7 @@ import {
 } from 'lucide-react-native';
 import { api } from '../../services/api';
 import { storage } from '../../services/storage';
-import { formatBRL, formatDateBR } from '../../services/format';
+import { formatBRL, formatDateBR, normalizeSearchText } from '../../services/format';
 import {
   isPantryAlertItem,
   mergeCatalogItemIntoList,
@@ -165,16 +165,16 @@ export default function ShoppingListScreen() {
   }, [catalog]);
 
   const filteredCatalog = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeSearchText(searchQuery.trim());
     const list = catalog.filter((c) => {
       if (selectedCategory !== 'ALL' && (c.category?.trim() || '') !== selectedCategory) {
         return false;
       }
       if (q) {
         return (
-          c.name.toLowerCase().includes(q) ||
-          (c.category || '').toLowerCase().includes(q) ||
-          (c.cheapest_store_name || '').toLowerCase().includes(q)
+          normalizeSearchText(c.name).includes(q) ||
+          normalizeSearchText(c.category).includes(q) ||
+          normalizeSearchText(c.cheapest_store_name).includes(q)
         );
       }
       return true;

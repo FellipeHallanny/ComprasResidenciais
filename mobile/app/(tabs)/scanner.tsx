@@ -12,7 +12,7 @@ export default function ScannerScreen() {
   const router = useRouter();
   const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
-  const [mode, setMode] = useState<CaptureMode>('qr');
+  const [mode, setMode] = useState<CaptureMode>('photo');
   const [scanned, setScanned] = useState(false);
   const [torch, setTorch] = useState(false);
   const [processing, setProcessing] = useState(false);

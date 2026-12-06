@@ -229,11 +229,13 @@ func main() {
 	// Registra rotas de observabilidade (/metrics Prometheus e /debug/pprof protegido)
 	obs.RegisterRoutes(router)
 
-	// Documentação Interativa Swagger / OpenAPI
-	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-	router.GET("/docs", func(c *gin.Context) {
-		c.Redirect(http.StatusMovedPermanently, "/swagger/index.html")
-	})
+	// Documentação Interativa Swagger / OpenAPI (desabilitada em produção, salvo SWAGGER_ENABLED=true)
+	if cfg.Observability.Environment != "production" || os.Getenv("SWAGGER_ENABLED") == "true" {
+		router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+		router.GET("/docs", func(c *gin.Context) {
+			c.Redirect(http.StatusMovedPermanently, "/swagger/index.html")
+		})
+	}
 
 	handler := httpHandler.NewHTTPHandler(purchaseService, analyticsService, userService, authService, pantryService, settlementService, storeRepository, cnpjService, cepService)
 	handler.RegisterRoutes(router)
@@ -259,6 +261,7 @@ func main() {
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			slog.Error("Erro no encerramento do servidor HTTP", "error", err)
 		}
+		handler.Close()
 
 		if err := obs.Shutdown(shutdownCtx); err != nil {
 			slog.Error("Erro no encerramento da observabilidade", "error", err)

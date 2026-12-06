@@ -16,6 +16,7 @@
     ExternalLink
   } from '@lucide/svelte';
   import { api } from '../lib/api';
+  import { auth } from '../lib/auth.svelte';
   import { cleanCNPJ, formatCNPJ, maskCNPJInput, validateCNPJ, searchCNPJ } from '../lib/cnpj';
   import { cleanCEP, formatCEP, maskCEPInput, validateCEP, searchCEP } from '../lib/cep';
   import LocationPickerModal from './LocationPickerModal.svelte';
@@ -743,24 +744,26 @@
                 </div>
               </div>
 
-              <div class="flex items-center gap-1.5 shrink-0 ml-2">
-                <button
-                  onclick={() => startEdit(s)}
-                  class="p-1.5 rounded-md bg-[#182030] hover:bg-amber-500/10 text-slate-400 hover:text-amber-400 transition-colors cursor-pointer focus:outline-none"
-                  title="Editar Estabelecimento"
-                  aria-label="Editar {s.name}"
-                >
-                  <Pencil class="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-                <button
-                  onclick={() => handleDeleteStore(s)}
-                  class="p-1.5 rounded-md bg-[#182030] hover:bg-rose-500/10 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus:outline-none"
-                  title="Excluir Estabelecimento"
-                  aria-label="Excluir {s.name}"
-                >
-                  <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
+              {#if auth.isAdmin}
+                <div class="flex items-center gap-1.5 shrink-0 ml-2">
+                  <button
+                    onclick={() => startEdit(s)}
+                    class="p-1.5 rounded-md bg-[#182030] hover:bg-amber-500/10 text-slate-400 hover:text-amber-400 transition-colors cursor-pointer focus:outline-none"
+                    title="Editar Estabelecimento"
+                    aria-label="Editar {s.name}"
+                  >
+                    <Pencil class="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    onclick={() => handleDeleteStore(s)}
+                    class="p-1.5 rounded-md bg-[#182030] hover:bg-rose-500/10 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer focus:outline-none"
+                    title="Excluir Estabelecimento"
+                    aria-label="Excluir {s.name}"
+                  >
+                    <Trash2 class="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              {/if}
             </div>
           {/each}
         </div>

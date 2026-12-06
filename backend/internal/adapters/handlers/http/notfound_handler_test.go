@@ -17,6 +17,7 @@ func TestNoRouteHandler(t *testing.T) {
 		router := gin.New()
 		h := &HTTPHandler{}
 		h.RegisterRoutes(router)
+		t.Cleanup(h.Close)
 
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/unknown-endpoint", nil)
 		w := httptest.NewRecorder()
@@ -44,6 +45,7 @@ func TestNoRouteHandler(t *testing.T) {
 		router := gin.New()
 		h := &HTTPHandler{}
 		h.RegisterRoutes(router)
+		t.Cleanup(h.Close)
 
 		req := httptest.NewRequest(http.MethodGet, "/pagina-inexistente", nil)
 		req.Header.Set("Accept", "text/html,application/xhtml+xml")

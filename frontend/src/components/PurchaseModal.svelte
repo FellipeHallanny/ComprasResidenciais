@@ -142,17 +142,22 @@
   let activeSearchIndex = $state<number | null>(null);
   let searchResults = $state<CanonicalProduct[]>([]);
   let isSearchingProduct = $state(false);
-  let searchDebounceTimer: any = null;
+  let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let itemSearchSeq = 0;
 
   function handleItemDescriptionInput(idx: number, val: string) {
     if (!editableItems[idx]) return;
     editableItems[idx].raw_description = val;
     editableItems[idx].canonical_product_id = undefined;
+    editableItems[idx].canonical_product_name = undefined;
+    editableItems[idx].skip_auto_match = false;
 
     clearTimeout(searchDebounceTimer);
+    const reqSeq = ++itemSearchSeq;
     if (!val.trim()) {
       searchResults = [];
       activeSearchIndex = null;
+      isSearchingProduct = false;
       return;
     }
 
@@ -161,34 +166,46 @@
     searchDebounceTimer = setTimeout(async () => {
       try {
         const results = await api.searchProducts(val.trim());
-        if (activeSearchIndex === idx) {
+        if (reqSeq === itemSearchSeq && activeSearchIndex === idx) {
           searchResults = results;
         }
       } catch (err) {
-        console.error('Erro na busca semântica pgvector:', err);
+        if (reqSeq === itemSearchSeq) {
+          console.error('Erro na busca semântica pgvector:', err);
+        }
       } finally {
-        isSearchingProduct = false;
+        if (reqSeq === itemSearchSeq) {
+          isSearchingProduct = false;
+        }
       }
     }, 250);
   }
 
   async function triggerItemSearch(idx: number) {
     if (activeSearchIndex === idx) {
+      itemSearchSeq++;
       activeSearchIndex = null;
+      isSearchingProduct = false;
       return;
     }
+    clearTimeout(searchDebounceTimer);
+    const reqSeq = ++itemSearchSeq;
     activeSearchIndex = idx;
     const term = editableItems[idx]?.raw_description?.trim() || '';
     isSearchingProduct = true;
     try {
       const results = await api.searchProducts(term);
-      if (activeSearchIndex === idx) {
+      if (reqSeq === itemSearchSeq && activeSearchIndex === idx) {
         searchResults = results;
       }
     } catch (err) {
-      console.error('Erro na busca semântica pgvector:', err);
+      if (reqSeq === itemSearchSeq) {
+        console.error('Erro na busca semântica pgvector:', err);
+      }
     } finally {
-      isSearchingProduct = false;
+      if (reqSeq === itemSearchSeq) {
+        isSearchingProduct = false;
+      }
     }
   }
 
@@ -196,11 +213,22 @@
     if (editableItems[idx]) {
       editableItems[idx].raw_description = product.name;
       if (product.base_unit) {
-        editableItems[idx].package_unit = product.base_unit.toLowerCase();
+        const matchedUnit = units.find(u => u.toLowerCase() === product.base_unit.toLowerCase());
+        editableItems[idx].package_unit = matchedUnit ?? product.base_unit;
       }
       editableItems[idx].canonical_product_id = product.id;
+      editableItems[idx].canonical_product_name = product.name;
+      editableItems[idx].skip_auto_match = false;
     }
     activeSearchIndex = null;
+  }
+
+  function unlinkCanonicalProduct(idx: number) {
+    if (editableItems[idx]) {
+      editableItems[idx].canonical_product_id = undefined;
+      editableItems[idx].canonical_product_name = undefined;
+      editableItems[idx].skip_auto_match = true;
+    }
   }
 
   function handleWindowClick(e: MouseEvent) {
@@ -1223,9 +1251,25 @@
 
                         <!-- Badge de Produto Canônico Vinculado -->
                         {#if item.canonical_product_id}
-                          <div class="mt-1 flex items-center gap-1 text-[10px] text-emerald-400">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            <span>Vinculado ao catálogo</span>
+                          <div class="mt-1 flex items-center gap-1.5 text-[10px] text-emerald-400">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                            <span class="truncate max-w-[200px]" title={item.canonical_product_name || 'Vinculado ao catálogo'}>
+                              {item.canonical_product_name ? `Vinculado: ${item.canonical_product_name}` : 'Vinculado ao catálogo'}
+                            </span>
+                            <button
+                              type="button"
+                              onclick={() => unlinkCanonicalProduct(idx)}
+                              class="text-slate-500 hover:text-rose-400 transition-colors cursor-pointer shrink-0 p-0.5 rounded"
+                              title="Desvincular deste produto do catálogo"
+                              aria-label="Desvincular produto do catálogo do item {idx + 1}"
+                            >
+                              <X class="w-2.5 h-2.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        {:else if item.skip_auto_match}
+                          <div class="mt-1 flex items-center gap-1.5 text-[10px] text-amber-400">
+                            <span class="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"></span>
+                            <span>Será cadastrado como novo produto</span>
                           </div>
                         {/if}
 

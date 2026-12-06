@@ -13,12 +13,13 @@ import (
 )
 
 type mockPantryRepo struct {
-	items          map[uuid.UUID]*domain.PantryItem
-	history        map[uuid.UUID][]ports.ProductPurchasePoint
-	views          []domain.PantryItemView
-	pendingAlerts  []domain.PantryAlertItem
-	markedAlerts   []uuid.UUID
-	lastAlertTimes map[uuid.UUID]time.Time
+	items                   map[uuid.UUID]*domain.PantryItem
+	history                 map[uuid.UUID][]ports.ProductPurchasePoint
+	views                   []domain.PantryItemView
+	pendingAlerts           []domain.PantryAlertItem
+	markedAlerts            []uuid.UUID
+	lastAlertTimes          map[uuid.UUID]time.Time
+	singleHistoryQueryCount int
 }
 
 func newMockPantryRepo() *mockPantryRepo {
@@ -85,15 +86,24 @@ func (m *mockPantryRepo) MarkAlertSent(ctx context.Context, id uuid.UUID, alerte
 }
 
 func (m *mockPantryRepo) GetProductPurchaseHistory(ctx context.Context, canonicalProductID uuid.UUID) ([]ports.ProductPurchasePoint, error) {
+	m.singleHistoryQueryCount++
 	return m.history[canonicalProductID], nil
 }
 
-func (m *mockPantryRepo) GetAllCanonicalProductIDs(ctx context.Context) ([]uuid.UUID, error) {
-	var ids []uuid.UUID
-	for id := range m.items {
-		ids = append(ids, id)
+func (m *mockPantryRepo) GetAllProductsPurchaseHistory(ctx context.Context) (map[uuid.UUID][]ports.ProductPurchasePoint, error) {
+	out := make(map[uuid.UUID][]ports.ProductPurchasePoint, len(m.history))
+	for k, v := range m.history {
+		out[k] = v
 	}
-	return ids, nil
+	return out, nil
+}
+
+func (m *mockPantryRepo) ListAllPantryItems(ctx context.Context) (map[uuid.UUID]*domain.PantryItem, error) {
+	out := make(map[uuid.UUID]*domain.PantryItem, len(m.items))
+	for k, v := range m.items {
+		out[k] = v
+	}
+	return out, nil
 }
 
 type mockNotifier struct {
@@ -267,5 +277,117 @@ func TestPantryService_ListPantryItems_PreservesManualOverride(t *testing.T) {
 	// O status DEVE continuar OUT_OF_STOCK (respeitando o override manual), e não virar IN_STOCK
 	if items[0].Status != domain.PantryStatusOutOfStock {
 		t.Errorf("expected status OUT_OF_STOCK preserved from manual override, got %s", items[0].Status)
+	}
+}
+
+func TestPantryService_RecalculateProductConsumption_ClearsStaleOnDeletion(t *testing.T) {
+	repo := newMockPantryRepo()
+	svc := services.NewPantryService(repo, nil)
+
+	productID := uuid.New()
+	t1 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+
+	// Primeiro calcula com 2 compras para preencher avg_cycle_days, daily_rate e predicted_depletion_at
+	repo.history[productID] = []ports.ProductPurchasePoint{
+		{PurchasedAt: t1, TotalUnits: 1.0, Quantity: 1.0, PackageSize: 1.0, PackageUnit: "kg"},
+		{PurchasedAt: t2, TotalUnits: 1.0, Quantity: 1.0, PackageSize: 1.0, PackageUnit: "kg"},
+	}
+	if err := svc.RecalculateProductConsumption(context.Background(), productID); err != nil {
+		t.Fatalf("unexpected error with 2 purchases: %v", err)
+	}
+	if repo.items[productID].PredictedDepletionAt == nil {
+		t.Fatalf("expected PredictedDepletionAt to be set with 2 purchases")
+	}
+
+	// Ao excluir uma compra (restou apenas 1), previsões derivadas devem ser zeradas
+	repo.history[productID] = repo.history[productID][:1]
+	if err := svc.RecalculateProductConsumption(context.Background(), productID); err != nil {
+		t.Fatalf("unexpected error with 1 purchase: %v", err)
+	}
+	item := repo.items[productID]
+	if item.AvgCycleDays != nil || item.DailyConsumptionRate != nil || item.PredictedDepletionAt != nil {
+		t.Errorf("expected derived predictions cleared when history drops to 1, got avg=%v rate=%v pred=%v",
+			item.AvgCycleDays, item.DailyConsumptionRate, item.PredictedDepletionAt)
+	}
+	if item.LastPurchasedAt == nil || !item.LastPurchasedAt.Equal(t1) {
+		t.Errorf("expected LastPurchasedAt=%v, got %v", t1, item.LastPurchasedAt)
+	}
+
+	// Ao excluir a última compra (histórico vazio), até LastPurchasedAt e LastPurchaseQuantity devem ser limpos
+	repo.history[productID] = nil
+	if err := svc.RecalculateProductConsumption(context.Background(), productID); err != nil {
+		t.Fatalf("unexpected error with 0 purchases: %v", err)
+	}
+	item = repo.items[productID]
+	if item.LastPurchasedAt != nil || item.LastPurchaseQuantity != nil || item.PredictedDepletionAt != nil {
+		t.Errorf("expected all purchase stats cleared when history is empty, got last=%v qty=%v pred=%v",
+			item.LastPurchasedAt, item.LastPurchaseQuantity, item.PredictedDepletionAt)
+	}
+	if item.Status != domain.PantryStatusInStock {
+		t.Errorf("expected status reset to IN_STOCK when history is empty, got %s", item.Status)
+	}
+}
+
+func TestPantryService_CheckAndDispatchPantryAlerts_NilNotifierDoesNotMarkSent(t *testing.T) {
+	repo := newMockPantryRepo()
+	svc := services.NewPantryService(repo, nil)
+
+	pantryItemID := uuid.New()
+	repo.pendingAlerts = []domain.PantryAlertItem{
+		{
+			PantryItemID:       pantryItemID.String(),
+			CanonicalProductID: uuid.New().String(),
+			ProductName:        "Arroz 5kg",
+			DaysRemaining:      1,
+		},
+	}
+
+	alerts, err := svc.CheckAndDispatchPantryAlerts(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(alerts) != 0 {
+		t.Errorf("expected 0 dispatched alerts when notifier is nil, got %d", len(alerts))
+	}
+	if len(repo.markedAlerts) != 0 {
+		t.Errorf("expected MarkAlertSent not to be called when notifier is nil, got %d calls", len(repo.markedAlerts))
+	}
+}
+
+func TestPantryService_RecalculateAllPantryItems_BatchWithoutNPlusOne(t *testing.T) {
+	repo := newMockPantryRepo()
+	svc := services.NewPantryService(repo, nil)
+
+	activeID := uuid.New()
+	staleID := uuid.New()
+	t1 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	t2 := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+
+	repo.history[activeID] = []ports.ProductPurchasePoint{
+		{PurchasedAt: t1, TotalUnits: 1.0},
+		{PurchasedAt: t2, TotalUnits: 1.0},
+	}
+	oldPred := t2.Add(5 * 24 * time.Hour)
+	repo.items[staleID] = &domain.PantryItem{
+		ID:                   uuid.New(),
+		CanonicalProductID:   staleID,
+		IsMonitored:          true,
+		Status:               domain.PantryStatusRunningLow,
+		LastPurchasedAt:      &t1,
+		PredictedDepletionAt: &oldPred,
+	}
+
+	if err := svc.RecalculateAllPantryItems(context.Background()); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.singleHistoryQueryCount != 0 {
+		t.Errorf("expected 0 per-product history queries in batch recalc, got %d", repo.singleHistoryQueryCount)
+	}
+	if repo.items[activeID] == nil || repo.items[activeID].PredictedDepletionAt == nil {
+		t.Errorf("expected active product pantry item to be calculated")
+	}
+	if repo.items[staleID].PredictedDepletionAt != nil || repo.items[staleID].LastPurchasedAt != nil {
+		t.Errorf("expected stale pantry item without history to be cleared")
 	}
 }

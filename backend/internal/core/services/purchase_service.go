@@ -19,7 +19,9 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const semanticSimilarityThreshold float32 = 0.58
+// Calibrado empiricamente para gemini-embedding-001 (768d, espaço padrão):
+// itens não relacionados ficam <= 0.66; variantes reais do mesmo produto >= 0.80.
+const semanticSimilarityThreshold float32 = 0.80
 
 // Desconto negativo aumentaria o total e inflaria o "quanto pagou" no rateio
 var errNegativeDiscount = errors.New("o desconto da nota não pode ser negativo")
@@ -477,7 +479,7 @@ func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.P
 		return nil, fmt.Errorf("falha ao persistir atualização da compra: %w", err)
 	}
 
-	s.triggerPantryRecalculation(ctx, purchase.Items)
+	s.triggerPantryRecalculation(ctx, existing.Items, purchase.Items)
 
 	return purchase, nil
 }
@@ -560,7 +562,17 @@ func (s *purchaseService) DeletePurchase(ctx context.Context, id uuid.UUID) erro
 	if id == uuid.Nil {
 		return errors.New("id da compra é obrigatório")
 	}
-	return s.purchaseRepo.DeletePurchase(ctx, id)
+	var existingItems []domain.PurchaseItem
+	if s.pantryService != nil {
+		if existing, err := s.purchaseRepo.GetPurchaseByID(ctx, id); err == nil && existing != nil {
+			existingItems = existing.Items
+		}
+	}
+	if err := s.purchaseRepo.DeletePurchase(ctx, id); err != nil {
+		return err
+	}
+	s.triggerPantryRecalculation(ctx, existingItems)
+	return nil
 }
 
 func (s *purchaseService) DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error) {
@@ -570,7 +582,23 @@ func (s *purchaseService) DeletePurchaseItem(ctx context.Context, purchaseID, it
 	if itemID == uuid.Nil {
 		return nil, errors.New("id do item é obrigatório")
 	}
-	return s.purchaseRepo.DeletePurchaseItem(ctx, purchaseID, itemID)
+	var removedItems []domain.PurchaseItem
+	if s.pantryService != nil {
+		if existing, err := s.purchaseRepo.GetPurchaseByID(ctx, purchaseID); err == nil && existing != nil {
+			for _, it := range existing.Items {
+				if it.ID == itemID {
+					removedItems = append(removedItems, it)
+					break
+				}
+			}
+		}
+	}
+	updated, err := s.purchaseRepo.DeletePurchaseItem(ctx, purchaseID, itemID)
+	if err != nil {
+		return nil, err
+	}
+	s.triggerPantryRecalculation(ctx, removedItems)
+	return updated, nil
 }
 
 // resolveItemsCanonicalProducts realiza deduplicação em memória das descrições normalizadas e
@@ -586,12 +614,14 @@ func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, ite
 		normalizedPrimary string
 		normalizedRaw     string
 		baseUnit          string
+		skipAutoMatch     bool
 	}
 
 	type pendingItem struct {
-		primaryText string
-		rawText     string
-		baseUnit    string
+		primaryText   string
+		rawText       string
+		baseUnit      string
+		skipAutoMatch bool
 	}
 
 	uniquePending := make(map[descKey]pendingItem)
@@ -610,13 +640,15 @@ func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, ite
 			normalizedPrimary: normalizeProductNameForMatch(primaryText),
 			normalizedRaw:     normalizeProductNameForMatch(items[i].RawDescription),
 			baseUnit:          items[i].PackageUnit,
+			skipAutoMatch:     items[i].SkipAutoMatch,
 		}
 		itemKeys[i] = k
 		if _, exists := uniquePending[k]; !exists {
 			uniquePending[k] = pendingItem{
-				primaryText: primaryText,
-				rawText:     items[i].RawDescription,
-				baseUnit:    items[i].PackageUnit,
+				primaryText:   primaryText,
+				rawText:       items[i].RawDescription,
+				baseUnit:      items[i].PackageUnit,
+				skipAutoMatch: items[i].SkipAutoMatch,
 			}
 		}
 	}
@@ -625,7 +657,12 @@ func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, ite
 		return
 	}
 
-	resolved := make(map[descKey]*uuid.UUID, len(uniquePending))
+	type resolvedProduct struct {
+		id   uuid.UUID
+		name string
+	}
+
+	resolved := make(map[descKey]resolvedProduct, len(uniquePending))
 	var mu sync.Mutex
 
 	g, gCtx := errgroup.WithContext(ctx)
@@ -633,10 +670,10 @@ func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, ite
 
 	for key, pending := range uniquePending {
 		g.Go(func() error {
-			canID, err := s.resolveCanonicalProduct(gCtx, pending.primaryText, pending.rawText, pending.baseUnit, createIfMissing)
-			if err == nil && canID != nil {
+			canProd, err := s.resolveCanonicalProduct(gCtx, pending.primaryText, pending.rawText, pending.baseUnit, createIfMissing, pending.skipAutoMatch)
+			if err == nil && canProd != nil {
 				mu.Lock()
-				resolved[key] = canID
+				resolved[key] = resolvedProduct{id: canProd.ID, name: canProd.Name}
 				mu.Unlock()
 			}
 			return nil
@@ -646,16 +683,19 @@ func (s *purchaseService) resolveItemsCanonicalProducts(ctx context.Context, ite
 
 	for i := range items {
 		if items[i].CanonicalProductID == nil {
-			if canID, found := resolved[itemKeys[i]]; found {
-				items[i].CanonicalProductID = canID
+			if match, found := resolved[itemKeys[i]]; found {
+				idCopy := match.id
+				items[i].CanonicalProductID = &idCopy
+				items[i].CanonicalProductName = match.name
 			}
 		}
 	}
 }
 
 // resolveCanonicalProduct localiza um produto canônico existente por nome normalizado ou similaridade semântica
-// (pgvector com threshold calibrado). Só cria um novo produto quando createIfMissing == true.
-func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, primaryText, rawDesc, baseUnit string, createIfMissing bool) (*uuid.UUID, error) {
+// (pgvector com threshold calibrado e mesma base_unit). Só cria um novo produto quando createIfMissing == true.
+// Quando skipAutoMatch == true (desvinculado manualmente pelo usuário), pula o merge semântico para criar um produto próprio.
+func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, primaryText, rawDesc, baseUnit string, createIfMissing, skipAutoMatch bool) (*domain.CanonicalProduct, error) {
 	if s.productRepo == nil {
 		return nil, nil
 	}
@@ -672,11 +712,11 @@ func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, primaryTe
 	normalizedPrimary := strings.ToLower(cleanedPrimary)
 	normalizedRaw := strings.ToLower(cleanedRaw)
 
-	// 1. Fast-path / fallback por nome normalizado (acento-insensível e sem pesos/códigos)
-	if matchedID, err := s.findByNormalizedNames(ctx, normalizedPrimary, normalizedRaw); err != nil {
+	// 1. Fast-path / fallback por nome normalizado (acento-insensível, sem pesos/códigos e mesma base_unit)
+	if matched, err := s.findByNormalizedNames(ctx, normalizedPrimary, normalizedRaw, baseUnit); err != nil {
 		return nil, err
-	} else if matchedID != nil {
-		return matchedID, nil
+	} else if matched != nil {
+		return matched, nil
 	}
 
 	// 2. Geração de embedding fora do lock para manter concorrência no I/O de rede
@@ -694,10 +734,10 @@ func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, primaryTe
 
 	// 3. Se estamos em modo somente leitura (DRAFT), apenas consulta pgvector sem criar produtos
 	if !createIfMissing {
-		if !hasVec {
+		if !hasVec || skipAutoMatch {
 			return nil, nil
 		}
-		return s.findBySemanticEmbedding(ctx, cleanedPrimary, vec)
+		return s.findBySemanticEmbedding(ctx, cleanedPrimary, baseUnit, vec)
 	}
 
 	// 4. Em modo confirmação/criação, serializa check-then-create para eliminar race conditions entre workers
@@ -705,24 +745,25 @@ func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, primaryTe
 	defer s.canonicalMu.Unlock()
 
 	// Revalida por nome normalizado (outro worker da mesma nota pode ter acabado de criar)
-	if matchedID, err := s.findByNormalizedNames(ctx, normalizedPrimary, normalizedRaw); err != nil {
+	if matched, err := s.findByNormalizedNames(ctx, normalizedPrimary, normalizedRaw, baseUnit); err != nil {
 		return nil, err
-	} else if matchedID != nil {
-		return matchedID, nil
+	} else if matched != nil {
+		return matched, nil
 	}
 
-	// Revalida semanticamente via pgvector
-	if hasVec {
-		matchedID, err := s.findBySemanticEmbedding(ctx, cleanedPrimary, vec)
+	// Revalida semanticamente via pgvector (respeitando compatibilidade de base_unit), exceto se usuário desvinculou
+	if !hasVec {
+		// Sem embedding válido não inserimos vetor vazio em coluna vector(768)
+		return nil, nil
+	}
+	if !skipAutoMatch {
+		matched, err := s.findBySemanticEmbedding(ctx, cleanedPrimary, baseUnit, vec)
 		if err != nil {
 			return nil, err
 		}
-		if matchedID != nil {
-			return matchedID, nil
+		if matched != nil {
+			return matched, nil
 		}
-	} else {
-		// Sem embedding válido não inserimos vetor vazio em coluna vector(768)
-		return nil, nil
 	}
 
 	// Não encontrado nem por nome normalizado nem semanticamente: cria novo produto canônico
@@ -747,10 +788,10 @@ func (s *purchaseService) resolveCanonicalProduct(ctx context.Context, primaryTe
 		slog.String("base_unit", newProd.BaseUnit),
 	)
 
-	return &newProd.ID, nil
+	return newProd, nil
 }
 
-func (s *purchaseService) findByNormalizedNames(ctx context.Context, normalizedPrimary, normalizedRaw string) (*uuid.UUID, error) {
+func (s *purchaseService) findByNormalizedNames(ctx context.Context, normalizedPrimary, normalizedRaw, baseUnit string) (*domain.CanonicalProduct, error) {
 	candidates := []string{normalizedPrimary}
 	if normalizedRaw != "" && normalizedRaw != normalizedPrimary {
 		candidates = append(candidates, normalizedRaw)
@@ -760,14 +801,15 @@ func (s *purchaseService) findByNormalizedNames(ctx context.Context, normalizedP
 		if candidate == "" {
 			continue
 		}
-		existing, err := s.productRepo.FindByNormalizedName(ctx, candidate)
+		existing, err := s.productRepo.FindByNormalizedName(ctx, candidate, baseUnit)
 		if err == nil && existing != nil {
 			slog.DebugContext(ctx, "Canonical product matched by normalized name",
 				slog.String("query", candidate),
+				slog.String("base_unit", baseUnit),
 				slog.String("product_id", existing.ID.String()),
 				slog.String("product_name", existing.Name),
 			)
-			return &existing.ID, nil
+			return existing, nil
 		}
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			slog.ErrorContext(ctx, "Error searching canonical product by normalized name",
@@ -781,17 +823,18 @@ func (s *purchaseService) findByNormalizedNames(ctx context.Context, normalizedP
 	return nil, nil
 }
 
-func (s *purchaseService) findBySemanticEmbedding(ctx context.Context, description string, vec pgvector.Vector) (*uuid.UUID, error) {
-	nearest, similarity, err := s.productRepo.FindNearestByEmbedding(ctx, vec, semanticSimilarityThreshold)
+func (s *purchaseService) findBySemanticEmbedding(ctx context.Context, description, baseUnit string, vec pgvector.Vector) (*domain.CanonicalProduct, error) {
+	nearest, similarity, err := s.productRepo.FindNearestByEmbedding(ctx, vec, baseUnit, semanticSimilarityThreshold)
 	if err == nil && nearest != nil && similarity >= semanticSimilarityThreshold {
 		slog.DebugContext(ctx, "Canonical product matched semantically via pgvector",
 			slog.String("description", description),
+			slog.String("base_unit", baseUnit),
 			slog.String("product_id", nearest.ID.String()),
 			slog.String("product_name", nearest.Name),
 			slog.Float64("similarity", float64(similarity)),
 			slog.Float64("threshold", float64(semanticSimilarityThreshold)),
 		)
-		return &nearest.ID, nil
+		return nearest, nil
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		slog.ErrorContext(ctx, "Error in pgvector semantic search (aborting auto-create to prevent duplicates)",
@@ -803,6 +846,7 @@ func (s *purchaseService) findBySemanticEmbedding(ctx context.Context, descripti
 
 	slog.DebugContext(ctx, "No semantic match above threshold",
 		slog.String("description", description),
+		slog.String("base_unit", baseUnit),
 		slog.Float64("best_similarity", float64(similarity)),
 		slog.Float64("threshold", float64(semanticSimilarityThreshold)),
 	)
@@ -843,17 +887,19 @@ func normalizeProductNameForMatch(raw string) string {
 	return strings.ToLower(cleanProductDescription(raw))
 }
 
-func (s *purchaseService) triggerPantryRecalculation(ctx context.Context, items []domain.PurchaseItem) {
+func (s *purchaseService) triggerPantryRecalculation(ctx context.Context, itemGroups ...[]domain.PurchaseItem) {
 	if s.pantryService == nil {
 		return
 	}
 	seen := make(map[uuid.UUID]struct{})
-	for _, item := range items {
-		if item.CanonicalProductID != nil && *item.CanonicalProductID != uuid.Nil {
-			if _, ok := seen[*item.CanonicalProductID]; !ok {
-				seen[*item.CanonicalProductID] = struct{}{}
-				if err := s.pantryService.RecalculateProductConsumption(ctx, *item.CanonicalProductID); err != nil {
-					slog.Warn("Failed to recalculate pantry consumption after purchase", "product_id", *item.CanonicalProductID, "error", err)
+	for _, items := range itemGroups {
+		for _, item := range items {
+			if item.CanonicalProductID != nil && *item.CanonicalProductID != uuid.Nil {
+				if _, ok := seen[*item.CanonicalProductID]; !ok {
+					seen[*item.CanonicalProductID] = struct{}{}
+					if err := s.pantryService.RecalculateProductConsumption(ctx, *item.CanonicalProductID); err != nil {
+						slog.Warn("Failed to recalculate pantry consumption after purchase", "product_id", *item.CanonicalProductID, "error", err)
+					}
 				}
 			}
 		}

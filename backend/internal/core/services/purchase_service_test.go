@@ -3,6 +3,7 @@ package services_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -125,23 +126,29 @@ type mockProductRepo struct {
 	createdProducts []*domain.CanonicalProduct
 }
 
-func (m *mockProductRepo) FindNearestByEmbedding(ctx context.Context, embedding pgvector.Vector, minSimilarity float32) (*domain.CanonicalProduct, float32, error) {
+func (m *mockProductRepo) FindNearestByEmbedding(ctx context.Context, embedding pgvector.Vector, baseUnit string, minSimilarity float32) (*domain.CanonicalProduct, float32, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.nearestErr != nil {
 		return nil, 0, m.nearestErr
 	}
 	if m.nearestProduct != nil && m.nearestSim >= minSimilarity {
+		if baseUnit != "" && m.nearestProduct.BaseUnit != "" && !strings.EqualFold(m.nearestProduct.BaseUnit, baseUnit) {
+			return nil, 0, pgx.ErrNoRows
+		}
 		return m.nearestProduct, m.nearestSim, nil
 	}
 	return nil, m.nearestSim, pgx.ErrNoRows
 }
 
-func (m *mockProductRepo) FindByNormalizedName(ctx context.Context, normalizedName string) (*domain.CanonicalProduct, error) {
+func (m *mockProductRepo) FindByNormalizedName(ctx context.Context, normalizedName, baseUnit string) (*domain.CanonicalProduct, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.byNormName != nil {
 		if p, ok := m.byNormName[normalizedName]; ok {
+			if baseUnit != "" && p.BaseUnit != "" && !strings.EqualFold(p.BaseUnit, baseUnit) {
+				return nil, pgx.ErrNoRows
+			}
 			return p, nil
 		}
 	}
@@ -356,7 +363,7 @@ func TestPurchaseService_ProcessReceiptFile_DraftReadOnlyAndSemanticMatching(t *
 			"arroz tio joao": {ID: existingRiceID, Name: "Arroz Tio João", BaseUnit: "kg"},
 		},
 		nearestProduct: &domain.CanonicalProduct{ID: existingMilkID, Name: "Leite Integral", BaseUnit: "L"},
-		nearestSim:     0.58, // Exatamente no threshold calibrado (0.55–0.60)
+		nearestSim:     0.80, // Exatamente no threshold calibrado (0.80)
 	}
 	parser := &mockReceiptParser{
 		parsed: &ports.ParsedReceipt{
@@ -402,8 +409,14 @@ func TestPurchaseService_ProcessReceiptFile_DraftReadOnlyAndSemanticMatching(t *
 	if draft.Items[0].CanonicalProductID == nil || *draft.Items[0].CanonicalProductID != existingRiceID {
 		t.Errorf("item 0 deveria ter feito match via nome normalizado com %s, obteve %v", existingRiceID, draft.Items[0].CanonicalProductID)
 	}
+	if draft.Items[0].CanonicalProductName != "Arroz Tio João" {
+		t.Errorf("item 0 deveria preencher CanonicalProductName, obteve %q", draft.Items[0].CanonicalProductName)
+	}
 	if draft.Items[1].CanonicalProductID == nil || *draft.Items[1].CanonicalProductID != existingMilkID {
-		t.Errorf("item 1 deveria ter feito match semântico com threshold 0.58 (%s), obteve %v", existingMilkID, draft.Items[1].CanonicalProductID)
+		t.Errorf("item 1 deveria ter feito match semântico com threshold 0.80 (%s), obteve %v", existingMilkID, draft.Items[1].CanonicalProductID)
+	}
+	if draft.Items[1].CanonicalProductName != "Leite Integral" {
+		t.Errorf("item 1 deveria preencher CanonicalProductName, obteve %q", draft.Items[1].CanonicalProductName)
 	}
 }
 
@@ -688,5 +701,234 @@ func TestPurchaseService_CreateManualPurchase_RejectsDuplicateFiscalKey(t *testi
 	})
 	if !errors.Is(err, domain.ErrDuplicateFiscalKey) {
 		t.Fatalf("esperava ErrDuplicateFiscalKey, veio %v", err)
+	}
+}
+
+func TestPurchaseService_ConfirmPurchase_RespectsBaseUnitAndThreshold(t *testing.T) {
+	ctx := context.Background()
+	userID := uuid.New()
+	storeID := uuid.New()
+	purchaseID := uuid.New()
+	coffeeID := uuid.New()
+
+	draft := &domain.Purchase{
+		ID:          purchaseID,
+		StoreID:     storeID,
+		Status:      domain.PurchaseStatusDraft,
+		Origin:      domain.PurchaseOriginTelegram,
+		PurchasedAt: time.Now(),
+		IsShared:    true,
+		Items: []domain.PurchaseItem{
+			{
+				ID:             uuid.New(),
+				PurchaseID:     purchaseID,
+				RawDescription: "CERVEJA PRAYA LAGER 330ML",
+				Quantity:       6,
+				PackageSize:    1,
+				PackageUnit:    "un",
+				TotalPrice:     36.00,
+			},
+		},
+	}
+
+	pRepo := &mockPurchaseRepo{purchase: draft}
+	uRepo := &mockUserRepo{user: &domain.User{ID: userID, Name: "Morador"}}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: storeID, Name: "Mercado"}}
+	prodRepo := &mockProductRepo{
+		// Simula similaridade alta (0.85), mas unidade base incompatível ("kg" vs "un")
+		nearestProduct: &domain.CanonicalProduct{ID: coffeeID, Name: "CAFÉ SANTA CLARA", BaseUnit: "kg"},
+		nearestSim:     0.85,
+	}
+	embedder := &mockEmbedder{vec: pgvector.NewVector([]float32{0.1, 0.2, 0.3})}
+
+	svc := services.NewPurchaseService(pRepo, prodRepo, sRepo, uRepo, nil, nil, embedder)
+	draft.UserID = userID
+
+	confirmed, err := svc.ConfirmPurchase(ctx, draft)
+	if err != nil {
+		t.Fatalf("ConfirmPurchase falhou: %v", err)
+	}
+	if len(prodRepo.createdProducts) != 1 {
+		t.Fatalf("deveria criar novo produto canônico para unidade incompatível, criou %d", len(prodRepo.createdProducts))
+	}
+	if confirmed.Items[0].CanonicalProductID == nil || *confirmed.Items[0].CanonicalProductID == coffeeID {
+		t.Fatalf("não deveria vincular cerveja (un) a café (kg)")
+	}
+	if confirmed.Items[0].CanonicalProductName != "CERVEJA PRAYA LAGER" {
+		t.Errorf("esperava nome canônico limpo 'CERVEJA PRAYA LAGER', obteve %q", confirmed.Items[0].CanonicalProductName)
+	}
+}
+
+func TestPurchaseService_ConfirmPurchase_NormalizedNameRespectsBaseUnit(t *testing.T) {
+	ctx := context.Background()
+	userID := uuid.New()
+	storeID := uuid.New()
+	purchaseID := uuid.New()
+	cocaLiterID := uuid.New()
+
+	draft := &domain.Purchase{
+		ID:          purchaseID,
+		StoreID:     storeID,
+		Status:      domain.PurchaseStatusDraft,
+		Origin:      domain.PurchaseOriginManual,
+		PurchasedAt: time.Now(),
+		IsShared:    true,
+		Items: []domain.PurchaseItem{
+			{
+				ID:             uuid.New(),
+				PurchaseID:     purchaseID,
+				RawDescription: "COCA COLA ZERO",
+				Quantity:       1,
+				PackageSize:    1,
+				PackageUnit:    "un",
+				TotalPrice:     5.00,
+			},
+		},
+	}
+
+	pRepo := &mockPurchaseRepo{purchase: draft}
+	uRepo := &mockUserRepo{user: &domain.User{ID: userID, Name: "Morador"}}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: storeID, Name: "Mercado"}}
+	prodRepo := &mockProductRepo{
+		byNormName: map[string]*domain.CanonicalProduct{
+			"coca cola zero": {ID: cocaLiterID, Name: "COCA COLA ZERO", BaseUnit: "L"},
+		},
+	}
+	embedder := &mockEmbedder{vec: pgvector.NewVector([]float32{0.1, 0.2, 0.3})}
+
+	svc := services.NewPurchaseService(pRepo, prodRepo, sRepo, uRepo, nil, nil, embedder)
+	draft.UserID = userID
+
+	confirmed, err := svc.ConfirmPurchase(ctx, draft)
+	if err != nil {
+		t.Fatalf("ConfirmPurchase falhou: %v", err)
+	}
+	if len(prodRepo.createdProducts) != 1 {
+		t.Fatalf("mesmo nome com base_unit diferente ('un' vs 'L') deveria criar produto separado, criou %d", len(prodRepo.createdProducts))
+	}
+	if confirmed.Items[0].CanonicalProductID == nil || *confirmed.Items[0].CanonicalProductID == cocaLiterID {
+		t.Fatalf("não deveria vincular item em 'un' ao produto canônico em 'L'")
+	}
+}
+
+func TestPurchaseService_ConfirmPurchase_SkipAutoMatchCreatesSeparateProduct(t *testing.T) {
+	ctx := context.Background()
+	userID := uuid.New()
+	storeID := uuid.New()
+	purchaseID := uuid.New()
+	existingBreadID := uuid.New()
+
+	draft := &domain.Purchase{
+		ID:          purchaseID,
+		StoreID:     storeID,
+		Status:      domain.PurchaseStatusDraft,
+		Origin:      domain.PurchaseOriginTelegram,
+		PurchasedAt: time.Now(),
+		IsShared:    true,
+		Items: []domain.PurchaseItem{
+			{
+				ID:             uuid.New(),
+				PurchaseID:     purchaseID,
+				RawDescription: "PAO PANEVITA BRIOC",
+				Quantity:       1,
+				PackageSize:    1,
+				PackageUnit:    "un",
+				TotalPrice:     14.90,
+				SkipAutoMatch:  true,
+			},
+		},
+	}
+
+	pRepo := &mockPurchaseRepo{purchase: draft}
+	uRepo := &mockUserRepo{user: &domain.User{ID: userID, Name: "Morador"}}
+	sRepo := &mockStoreRepo{store: &domain.Store{ID: storeID, Name: "Mercado"}}
+	prodRepo := &mockProductRepo{
+		nearestProduct: &domain.CanonicalProduct{ID: existingBreadID, Name: "PAO ARTESANAL TRADICIONAL PANEVITA", BaseUnit: "un"},
+		nearestSim:     0.85, // acima do threshold 0.80 e mesma base_unit, mas SkipAutoMatch deve ignorar
+	}
+	embedder := &mockEmbedder{vec: pgvector.NewVector([]float32{0.1, 0.2, 0.3})}
+
+	svc := services.NewPurchaseService(pRepo, prodRepo, sRepo, uRepo, nil, nil, embedder)
+	draft.UserID = userID
+
+	confirmed, err := svc.ConfirmPurchase(ctx, draft)
+	if err != nil {
+		t.Fatalf("ConfirmPurchase falhou: %v", err)
+	}
+	if len(prodRepo.createdProducts) != 1 {
+		t.Fatalf("SkipAutoMatch=true deveria criar novo produto canônico, criou %d", len(prodRepo.createdProducts))
+	}
+	if confirmed.Items[0].CanonicalProductID == nil || *confirmed.Items[0].CanonicalProductID == existingBreadID {
+		t.Fatalf("não deveria revincular ao produto rejeitado pelo usuário")
+	}
+}
+
+type spyPantryService struct {
+	ports.PantryService
+	recalculated []uuid.UUID
+}
+
+func (s *spyPantryService) RecalculateProductConsumption(ctx context.Context, canonicalProductID uuid.UUID) error {
+	s.recalculated = append(s.recalculated, canonicalProductID)
+	return nil
+}
+
+func TestPurchaseService_DeletePurchase_RecalculatesPantry(t *testing.T) {
+	ctx := context.Background()
+	purchaseID := uuid.New()
+	prodA := uuid.New()
+	prodB := uuid.New()
+
+	pRepo := &mockPurchaseRepo{
+		purchase: &domain.Purchase{
+			ID:     purchaseID,
+			Status: domain.PurchaseStatusConfirmed,
+			Items: []domain.PurchaseItem{
+				{ID: uuid.New(), PurchaseID: purchaseID, CanonicalProductID: &prodA},
+				{ID: uuid.New(), PurchaseID: purchaseID, CanonicalProductID: &prodB},
+				{ID: uuid.New(), PurchaseID: purchaseID, CanonicalProductID: &prodA}, // duplicado
+			},
+		},
+	}
+
+	svc := services.NewPurchaseService(pRepo, nil, nil, nil, nil, nil, nil)
+	pantrySpy := &spyPantryService{}
+	svc.SetPantryService(pantrySpy)
+
+	if err := svc.DeletePurchase(ctx, purchaseID); err != nil {
+		t.Fatalf("DeletePurchase falhou: %v", err)
+	}
+	if len(pantrySpy.recalculated) != 2 {
+		t.Fatalf("esperado recálculo de 2 produtos únicos, obtido %d: %v", len(pantrySpy.recalculated), pantrySpy.recalculated)
+	}
+}
+
+func TestPurchaseService_DeletePurchaseItem_RecalculatesPantry(t *testing.T) {
+	ctx := context.Background()
+	purchaseID := uuid.New()
+	itemID := uuid.New()
+	prodA := uuid.New()
+	prodB := uuid.New()
+
+	pRepo := &mockPurchaseRepo{
+		purchase: &domain.Purchase{
+			ID:     purchaseID,
+			Status: domain.PurchaseStatusConfirmed,
+			Items: []domain.PurchaseItem{
+				{ID: itemID, PurchaseID: purchaseID, TotalPrice: 10, CanonicalProductID: &prodA},
+				{ID: uuid.New(), PurchaseID: purchaseID, TotalPrice: 20, CanonicalProductID: &prodB},
+			},
+		},
+	}
+
+	svc := services.NewPurchaseService(pRepo, nil, nil, nil, nil, nil, nil)
+	pantrySpy := &spyPantryService{}
+	svc.SetPantryService(pantrySpy)
+
+	if _, err := svc.DeletePurchaseItem(ctx, purchaseID, itemID); err != nil {
+		t.Fatalf("DeletePurchaseItem falhou: %v", err)
+	}
+	if len(pantrySpy.recalculated) != 1 || pantrySpy.recalculated[0] != prodA {
+		t.Fatalf("esperado recálculo apenas de %s, obtido %v", prodA, pantrySpy.recalculated)
 	}
 }

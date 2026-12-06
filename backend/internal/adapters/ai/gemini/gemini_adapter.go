@@ -38,7 +38,6 @@ type geminiEmbedContent struct {
 
 type geminiEmbedRequest struct {
 	Content              geminiEmbedContent `json:"content"`
-	TaskType             string             `json:"taskType,omitempty"`
 	OutputDimensionality int                `json:"outputDimensionality"`
 }
 
@@ -152,11 +151,13 @@ func (a *GeminiAdapter) generateWithFallback(ctx context.Context, parts ...genai
 func (a *GeminiAdapter) GenerateEmbedding(ctx context.Context, text string) (pgvector.Vector, error) {
 	url := "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent"
 
+	// Mantemos o espaço vetorial padrão do gemini-embedding-001 (sem taskType):
+	// SEMANTIC_SIMILARITY comprime nomes curtos de produtos distintos para 0.80–0.86,
+	// reduzindo drasticamente a margem entre itens iguais e diferentes.
 	reqBody := geminiEmbedRequest{
 		Content: geminiEmbedContent{
 			Parts: []geminiEmbedPart{{Text: text}},
 		},
-		TaskType:             "SEMANTIC_SIMILARITY",
 		OutputDimensionality: 768,
 	}
 

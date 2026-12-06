@@ -8,17 +8,56 @@ import (
 
 // BRCodeParams parâmetros necessários para emissão de um Pix Copia e Cola / BR Code EMVCo
 type BRCodeParams struct {
-	PixKey string  // Chave Pix do credor (CPF, CNPJ, E-mail, Celular ou Chave Aleatória EVP)
-	Name   string  // Nome do recebedor (até 25 caracteres)
-	City   string  // Cidade do recebedor (até 15 caracteres)
-	Amount float64 // Valor em Reais (ex: 200.00)
-	TxID   string  // Identificador da transação (opcional, default: "***")
+	PixKey     string  // Chave Pix do credor (CPF, CNPJ, E-mail, Celular ou Chave Aleatória EVP)
+	PixKeyType string  // Tipo da chave (CPF, CNPJ, PHONE, EMAIL, EVP) para normalização Bacen
+	Name       string  // Nome do recebedor (até 25 caracteres)
+	City       string  // Cidade do recebedor (até 15 caracteres)
+	Amount     float64 // Valor em Reais (ex: 200.00)
+	TxID       string  // Identificador da transação (opcional, default: "***")
+}
+
+// maxPixKeyBytes limita a subtag 01 para garantir que a tag 26 não ultrapasse 99 bytes no padrão TLV (%02d).
+const maxPixKeyBytes = 77
+
+// normalizePixKey adequa CPF/CNPJ/telefone ao formato exigido pelo BR Code do Banco Central.
+func normalizePixKey(rawKey, keyType string) string {
+	key := strings.TrimSpace(rawKey)
+	if key == "" {
+		return ""
+	}
+	digitsOnly := func(s string) string {
+		var b strings.Builder
+		for _, r := range s {
+			if r >= '0' && r <= '9' {
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+
+	switch strings.ToUpper(strings.TrimSpace(keyType)) {
+	case "CPF", "CNPJ":
+		return digitsOnly(key)
+	case "PHONE":
+		d := digitsOnly(key)
+		if d == "" {
+			return ""
+		}
+		if len(d) == 10 || len(d) == 11 {
+			return "+55" + d
+		}
+		return "+" + d
+	case "EMAIL":
+		return strings.ToLower(key)
+	default:
+		return key
+	}
 }
 
 // GeneratePixBRCode gera o payload padrão EMVCo BR Code (Pix Copia e Cola) regulamentado pelo Banco Central do Brasil
 func GeneratePixBRCode(params BRCodeParams) string {
-	key := strings.TrimSpace(params.PixKey)
-	if key == "" {
+	key := normalizePixKey(params.PixKey, params.PixKeyType)
+	if key == "" || len(key) > maxPixKeyBytes {
 		return ""
 	}
 

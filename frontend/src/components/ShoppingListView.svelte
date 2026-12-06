@@ -22,6 +22,7 @@
   import type { User, CatalogItemView, SelectedShoppingItem, PantryItemView } from '../types';
   import { api } from '../lib/api';
   import { formatDateBR } from '../lib/date';
+  import { normalizeSearchText } from '../lib/text';
   import ShoppingListModal from './ShoppingListModal.svelte';
 
   interface Props {
@@ -112,14 +113,14 @@
 
   // Itens filtrados por busca, categoria e ordenados conforme seleção do usuário
   const filteredCatalog = $derived.by(() => {
+    const q = normalizeSearchText(searchQuery.trim());
     let list = catalog.filter((item) => {
-      // Filtro por texto
-      const q = searchQuery.trim().toLowerCase();
+      // Filtro por texto (acento-insensível)
       const matchQuery =
         !q ||
-        item.name.toLowerCase().includes(q) ||
-        (item.category && item.category.toLowerCase().includes(q)) ||
-        (item.cheapest_store_name && item.cheapest_store_name.toLowerCase().includes(q));
+        normalizeSearchText(item.name).includes(q) ||
+        normalizeSearchText(item.category).includes(q) ||
+        normalizeSearchText(item.cheapest_store_name).includes(q);
 
       // Filtro por categoria
       const matchCat =

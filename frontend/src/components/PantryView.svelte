@@ -19,6 +19,7 @@
   import type { PantryItemView, PantryItemStatus } from '../types';
   import { api } from '../lib/api';
   import { formatDateBR } from '../lib/date';
+  import { normalizeSearchText } from '../lib/text';
 
   interface Props {
     onAddToList?: (product: PantryItemView) => void;
@@ -115,11 +116,11 @@
         return false;
       }
       if (searchQuery.trim() !== '') {
-        const q = searchQuery.toLowerCase();
+        const q = normalizeSearchText(searchQuery.trim());
         return (
-          it.product_name.toLowerCase().includes(q) ||
-          it.category.toLowerCase().includes(q) ||
-          it.cheapest_store_name.toLowerCase().includes(q)
+          normalizeSearchText(it.product_name).includes(q) ||
+          normalizeSearchText(it.category).includes(q) ||
+          normalizeSearchText(it.cheapest_store_name).includes(q)
         );
       }
       return true;

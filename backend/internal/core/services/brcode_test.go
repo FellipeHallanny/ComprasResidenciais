@@ -72,3 +72,38 @@ func TestSanitizeString(t *testing.T) {
 		t.Errorf("res não pode exceder 25 caracteres, tem %d", len(res))
 	}
 }
+
+func TestGeneratePixBRCode_NormalizesKeysAndEnforcesMaxLength(t *testing.T) {
+	// CPF mascarado deve virar somente dígitos
+	cpfCode := GeneratePixBRCode(BRCodeParams{
+		PixKey:     "123.456.789-00",
+		PixKeyType: "CPF",
+		Name:       "Maria",
+		Amount:     50,
+	})
+	if !strings.Contains(cpfCode, "011112345678900") {
+		t.Errorf("esperado CPF sem máscara na subtag 01, obtido: %s", cpfCode)
+	}
+
+	// Telefone brasileiro mascarado deve virar +55DDNNNNNNNNN
+	phoneCode := GeneratePixBRCode(BRCodeParams{
+		PixKey:     "(11) 99999-8888",
+		PixKeyType: "PHONE",
+		Name:       "Maria",
+		Amount:     50,
+	})
+	if !strings.Contains(phoneCode, "0114+5511999998888") {
+		t.Errorf("esperado telefone em E.164 (+55) na subtag 01, obtido: %s", phoneCode)
+	}
+
+	// Chave acima de 77 bytes não deve corromper TLV (retorna vazio)
+	tooLong := GeneratePixBRCode(BRCodeParams{
+		PixKey:     strings.Repeat("a", 80),
+		PixKeyType: "EMAIL",
+		Name:       "Maria",
+		Amount:     50,
+	})
+	if tooLong != "" {
+		t.Errorf("esperado retorno vazio para chave Pix > 77 bytes, obtido: %s", tooLong)
+	}
+}

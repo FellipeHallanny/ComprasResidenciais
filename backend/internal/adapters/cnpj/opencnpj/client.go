@@ -150,7 +150,7 @@ func (c *Client) Lookup(ctx context.Context, rawCNPJ string) (*domain.CNPJDetail
 	}
 
 	var data openCNPJResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 256*1024)).Decode(&data); err != nil {
 		return nil, fmt.Errorf("falha ao decodificar JSON retornado pelo OpenCNPJ: %w", err)
 	}
 

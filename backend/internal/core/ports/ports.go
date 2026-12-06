@@ -56,9 +56,9 @@ type StoreRepository interface {
 type CanonicalProductRepository interface {
 	Create(ctx context.Context, product *domain.CanonicalProduct) error
 	GetByID(ctx context.Context, id uuid.UUID) (*domain.CanonicalProduct, error)
-	FindNearestByEmbedding(ctx context.Context, embedding pgvector.Vector, minSimilarity float32) (*domain.CanonicalProduct, float32, error)
-	FindByNormalizedName(ctx context.Context, normalizedName string) (*domain.CanonicalProduct, error)
-	SearchSemantic(ctx context.Context, vec pgvector.Vector, limit int) ([]domain.CanonicalProduct, error)
+	FindNearestByEmbedding(ctx context.Context, embedding pgvector.Vector, baseUnit string, minSimilarity float32) (*domain.CanonicalProduct, float32, error)
+	FindByNormalizedName(ctx context.Context, normalizedName, baseUnit string) (*domain.CanonicalProduct, error)
+	SearchSemantic(ctx context.Context, vec pgvector.Vector, minSimilarity float32, limit int) ([]domain.CanonicalProduct, error)
 	SearchByName(ctx context.Context, query string) ([]domain.CanonicalProduct, error)
 	ListAll(ctx context.Context) ([]domain.CanonicalProduct, error)
 }
@@ -102,7 +102,8 @@ type PantryRepository interface {
 	ListItemsPendingAlert(ctx context.Context, horizonDays int) ([]domain.PantryAlertItem, error)
 	MarkAlertSent(ctx context.Context, id uuid.UUID, alertedAt time.Time) error
 	GetProductPurchaseHistory(ctx context.Context, canonicalProductID uuid.UUID) ([]ProductPurchasePoint, error)
-	GetAllCanonicalProductIDs(ctx context.Context) ([]uuid.UUID, error)
+	GetAllProductsPurchaseHistory(ctx context.Context) (map[uuid.UUID][]ProductPurchasePoint, error)
+	ListAllPantryItems(ctx context.Context) (map[uuid.UUID]*domain.PantryItem, error)
 }
 
 // ParsedReceiptItem representa os dados de item brutos extraídos pela LLM ou SEFAZ

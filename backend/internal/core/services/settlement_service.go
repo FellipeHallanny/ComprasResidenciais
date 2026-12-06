@@ -111,10 +111,12 @@ func (s *settlementService) GetHouseholdBalance(ctx context.Context) (*domain.Ho
 	// 4. Executa algoritmo Greedy Min-Cash-Flow para calcular as transferências ótimas sugeridas
 	suggestedTransfers := s.calculateMinCashFlow(userBalances, userMap)
 
-	// 5. Busca as transferências mais recentes para o histórico
-	recentTransfers, err := s.repo.ListRecentTransfers(ctx, 20)
-	if err != nil {
-		recentTransfers = []domain.SettlementTransfer{}
+	// 5. Reaproveita as transferências já carregadas em GetCumulativeData (ordem crescente -> 20 mais recentes)
+	const maxRecent = 20
+	recentCount := min(len(transfers), maxRecent)
+	recentTransfers := make([]domain.SettlementTransfer, 0, recentCount)
+	for i := len(transfers) - 1; i >= len(transfers)-recentCount; i-- {
+		recentTransfers = append(recentTransfers, transfers[i])
 	}
 
 	return &domain.HouseholdBalanceView{
@@ -169,11 +171,12 @@ func (s *settlementService) calculateMinCashFlow(balances []domain.UserBalanceDe
 
 			if strings.TrimSpace(toUser.PixKey) != "" {
 				pixPayload = GeneratePixBRCode(BRCodeParams{
-					PixKey: toUser.PixKey,
-					Name:   toUser.Name,
-					City:   toUser.PixCity,
-					Amount: transferAmount,
-					TxID:   "COMPRAS",
+					PixKey:     toUser.PixKey,
+					PixKeyType: toUser.PixKeyType,
+					Name:       toUser.Name,
+					City:       toUser.PixCity,
+					Amount:     transferAmount,
+					TxID:       "COMPRAS",
 				})
 			}
 
@@ -220,10 +223,12 @@ func (s *settlementService) CreateTransfer(ctx context.Context, req domain.Creat
 	}
 
 	transferredAt := time.Now()
-	if strings.TrimSpace(req.TransferredAt) != "" {
-		if parsed, err := time.Parse(time.RFC3339, req.TransferredAt); err == nil {
-			transferredAt = parsed
+	if rawDate := strings.TrimSpace(req.TransferredAt); rawDate != "" {
+		parsed, ok := domain.ParseFlexibleDate(rawDate)
+		if !ok {
+			return nil, errors.New("data de transferência inválida: informe no formato YYYY-MM-DD ou RFC3339")
 		}
+		transferredAt = parsed
 	}
 
 	transfer := &domain.SettlementTransfer{
@@ -272,7 +277,12 @@ func (s *settlementService) UpdateUserSplitConfig(ctx context.Context, userID uu
 		city = "SAO PAULO"
 	}
 
-	return s.repo.UpdateUserSplitConfig(ctx, userID, strings.TrimSpace(req.PixKey), pixKeyType, city, weight)
+	pixKey := strings.TrimSpace(req.PixKey)
+	if len(pixKey) > maxPixKeyBytes {
+		return errors.New("chave Pix excede o limite máximo de 77 caracteres")
+	}
+
+	return s.repo.UpdateUserSplitConfig(ctx, userID, pixKey, pixKeyType, city, weight)
 }
 
 func (s *settlementService) UpdatePurchaseShared(ctx context.Context, purchaseID uuid.UUID, isShared bool) error {

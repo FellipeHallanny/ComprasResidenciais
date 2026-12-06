@@ -80,13 +80,34 @@ func (s *pantryService) RecalculateProductConsumption(ctx context.Context, canon
 		return fmt.Errorf("failed to get product purchase history: %w", err)
 	}
 
-	if len(history) == 0 {
-		return nil
-	}
-
 	item, err := s.pantryRepo.GetByCanonicalProductID(ctx, canonicalProductID)
 	if err != nil {
 		return fmt.Errorf("failed to get pantry item: %w", err)
+	}
+
+	return s.recalculateProductWithData(ctx, canonicalProductID, history, item)
+}
+
+func (s *pantryService) recalculateProductWithData(
+	ctx context.Context,
+	canonicalProductID uuid.UUID,
+	history []ports.ProductPurchasePoint,
+	item *domain.PantryItem,
+) error {
+	if len(history) == 0 {
+		if item == nil {
+			return nil
+		}
+		// Histórico zerado (ex: compra excluída): limpa previsões antigas para não gerar alertas fantasmas
+		item.LastPurchasedAt = nil
+		item.LastPurchaseQuantity = nil
+		item.AvgCycleDays = nil
+		item.DailyConsumptionRate = nil
+		item.PredictedDepletionAt = nil
+		if item.ManualOverrideAt == nil {
+			item.Status = domain.PantryStatusInStock
+		}
+		return s.pantryRepo.UpsertPantryItem(ctx, item)
 	}
 
 	now := time.Now()
@@ -114,6 +135,9 @@ func (s *pantryService) RecalculateProductConsumption(ctx context.Context, canon
 	}
 
 	if n == 1 {
+		item.AvgCycleDays = nil
+		item.DailyConsumptionRate = nil
+		item.PredictedDepletionAt = nil
 		if hasNewPurchaseAfterOverride {
 			item.Status = domain.PantryStatusInStock
 		}
@@ -163,20 +187,39 @@ func (s *pantryService) RecalculateProductConsumption(ctx context.Context, canon
 }
 
 func (s *pantryService) RecalculateAllPantryItems(ctx context.Context) error {
-	ids, err := s.pantryRepo.GetAllCanonicalProductIDs(ctx)
+	allHistory, err := s.pantryRepo.GetAllProductsPurchaseHistory(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to get canonical products: %w", err)
+		return fmt.Errorf("failed to get all products purchase history: %w", err)
+	}
+	existingItems, err := s.pantryRepo.ListAllPantryItems(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to list existing pantry items: %w", err)
 	}
 
-	for _, id := range ids {
-		if err := s.RecalculateProductConsumption(ctx, id); err != nil {
+	// Recalcula todos os produtos que têm histórico confirmado ou linha pré-existente em pantry_items
+	seen := make(map[uuid.UUID]struct{}, len(allHistory)+len(existingItems))
+	for id, history := range allHistory {
+		seen[id] = struct{}{}
+		if err := s.recalculateProductWithData(ctx, id, history, existingItems[id]); err != nil {
 			slog.Warn("Failed to recalculate pantry consumption for product", "canonical_product_id", id, "error", err)
+		}
+	}
+	for id, item := range existingItems {
+		if _, alreadyDone := seen[id]; alreadyDone {
+			continue
+		}
+		if err := s.recalculateProductWithData(ctx, id, nil, item); err != nil {
+			slog.Warn("Failed to clear stale pantry item", "canonical_product_id", id, "error", err)
 		}
 	}
 	return nil
 }
 
 func (s *pantryService) CheckAndDispatchPantryAlerts(ctx context.Context) ([]domain.PantryAlertItem, error) {
+	if s.notifier == nil {
+		return []domain.PantryAlertItem{}, nil
+	}
+
 	alerts, err := s.pantryRepo.ListItemsPendingAlert(ctx, 3)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query pending pantry alerts: %w", err)
@@ -187,14 +230,14 @@ func (s *pantryService) CheckAndDispatchPantryAlerts(ctx context.Context) ([]dom
 	}
 
 	now := time.Now()
+	dispatched := make([]domain.PantryAlertItem, 0, len(alerts))
 	for _, alert := range alerts {
-		if s.notifier != nil {
-			if err := s.notifier.SendPantryAlert(ctx, alert); err != nil {
-				slog.Error("Failed to send pantry alert via notifier", "product_name", alert.ProductName, "error", err)
-				continue
-			}
+		if err := s.notifier.SendPantryAlert(ctx, alert); err != nil {
+			slog.Error("Failed to send pantry alert via notifier", "product_name", alert.ProductName, "error", err)
+			continue
 		}
 
+		dispatched = append(dispatched, alert)
 		pID, err := uuid.Parse(alert.PantryItemID)
 		if err == nil {
 			if err := s.pantryRepo.MarkAlertSent(ctx, pID, now); err != nil {
@@ -203,5 +246,5 @@ func (s *pantryService) CheckAndDispatchPantryAlerts(ctx context.Context) ([]dom
 		}
 	}
 
-	return alerts, nil
+	return dispatched, nil
 }
