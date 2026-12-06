@@ -5,47 +5,92 @@ import { storage } from './storage';
 import type {
   GlobalSummaryView,
   Purchase,
+  UploadReceiptResponse,
+  DeletePurchaseResponse,
+  DeletePurchaseItemResponse,
   PantryItemView,
   PantryItemStatus,
   HouseholdBalanceView,
   SettlementTransfer,
+  CreateTransferRequest,
+  UpdateUserSplitConfigRequest,
   Store,
+  CNPJDetails,
+  CEPDetails,
   User,
   LoginResponse,
   AuthStatusResponse,
+  CanonicalProduct,
+  CatalogItemView,
+  PriceComparisonView,
+  MonthlyPriceOscillation,
 } from '../types';
 
-// Descobre o IP do host da máquina onde o Expo está rodando
-function getDevHostIp(): string {
-  const hostUri = Constants.expoConfig?.hostUri;
-  if (hostUri) {
-    return hostUri.split(':')[0];
-  }
-  return '192.168.68.113';
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
 }
 
+async function handleUnauthorized(): Promise<void> {
+  await storage.removeToken();
+  unauthorizedHandler?.();
+}
+
+function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+// Descobre o endereço do backend sem depender de IP pessoal hardcoded
 export async function getBaseUrl(): Promise<string> {
   const custom = await storage.getCustomApiUrl();
   if (custom && custom.trim() !== '') {
-    return custom;
+    return normalizeBaseUrl(custom);
   }
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    return process.env.EXPO_PUBLIC_API_URL;
+
+  const envUrl = process.env.EXPO_PUBLIC_API_URL;
+  if (envUrl && envUrl.trim() !== '') {
+    return normalizeBaseUrl(envUrl);
   }
+
   if (Platform.OS === 'web') {
     return 'http://localhost:8080/api/v1';
   }
-  const ip = getDevHostIp();
-  return `http://${ip}:8080/api/v1`;
+
+  const hostUri = Constants.expoConfig?.hostUri;
+  if (hostUri) {
+    const host = hostUri.split(':')[0];
+    if (host) {
+      return `http://${host}:8080/api/v1`;
+    }
+  }
+
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    return Platform.OS === 'android'
+      ? 'http://10.0.2.2:8080/api/v1'
+      : 'http://localhost:8080/api/v1';
+  }
+
+  return '';
+}
+
+async function requireBaseUrl(): Promise<string> {
+  const baseUrl = await getBaseUrl();
+  if (!baseUrl) {
+    throw new Error(
+      'URL do servidor não configurada. Toque no endereço do servidor para informar a API do Pechincha.'
+    );
+  }
+  return baseUrl;
 }
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const baseUrl = await getBaseUrl();
+  const baseUrl = await requireBaseUrl();
   const token = await storage.getToken();
 
   const headers: Record<string, string> = {
-    'Accept': 'application/json',
-    ...(options.headers as Record<string, string> || {}),
+    Accept: 'application/json',
+    ...((options.headers as Record<string, string>) || {}),
   };
 
   if (token) {
@@ -64,18 +109,21 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       ...options,
       headers,
     });
-  } catch (netErr: any) {
-    console.error(`[API Network Error] ${url}:`, netErr?.message);
-    throw new Error(`Falha de conexão em ${url}. Verifique se o servidor Go está ativo e na mesma rede Wi-Fi.`);
+  } catch (netErr: unknown) {
+    const msg = netErr instanceof Error ? netErr.message : String(netErr);
+    console.error(`[API Network Error] ${url}:`, msg);
+    throw new Error(
+      `Falha de conexão em ${url}. Verifique se o servidor Go está ativo e acessível.`
+    );
   }
 
   if (response.status === 401) {
-    await storage.removeToken();
-    throw new Error('401');
+    await handleUnauthorized();
+    throw new Error('Sessão expirada. Faça login novamente.');
   }
 
   const contentType = response.headers.get('content-type');
-  const isJson = contentType && contentType.includes('application/json');
+  const isJson = Boolean(contentType && contentType.includes('application/json'));
 
   if (!response.ok) {
     let errorMsg = `Erro HTTP ${response.status}`;
@@ -97,10 +145,25 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   return {} as T;
 }
 
+export function isPurchaseResponse(resp: UploadReceiptResponse | null | undefined): resp is Purchase {
+  return Boolean(resp && 'id' in resp && typeof resp.id === 'string' && resp.id.length > 0);
+}
+
 export const api = {
   // Auth
   async getAuthStatus(): Promise<AuthStatusResponse> {
     return request<AuthStatusResponse>('/auth/status');
+  },
+
+  async setupInitialAdmin(name: string, email: string, password: string): Promise<LoginResponse> {
+    const data = await request<LoginResponse>('/auth/setup-admin', {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    });
+    if (data.token) {
+      await storage.setToken(data.token);
+    }
+    return data;
   },
 
   async login(email: string, password: string): Promise<LoginResponse> {
@@ -122,21 +185,116 @@ export const api = {
     await storage.removeToken();
   },
 
-  // Users (para join de nomes dos moradores)
+  // Users
   async getUsers(): Promise<User[]> {
     const data = await request<User[]>('/users');
     return Array.isArray(data) ? data : [];
   },
 
-  // Stores (para join dos nomes dos estabelecimentos)
+  async createUser(payload: {
+    name: string;
+    email?: string;
+    phone?: string;
+    role: 'ADMIN' | 'MEMBER';
+    password?: string;
+  }): Promise<User> {
+    return request<User>('/users', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: payload.name,
+        email: payload.email || '',
+        phone: payload.phone || '',
+        role: payload.role || 'MEMBER',
+        password: payload.password || '',
+      }),
+    });
+  },
+
+  async updateUser(
+    id: string,
+    payload: {
+      name: string;
+      email?: string;
+      phone?: string;
+      role: 'ADMIN' | 'MEMBER';
+      is_blocked?: boolean;
+      new_password?: string;
+    }
+  ): Promise<User> {
+    return request<User>(`/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: payload.name,
+        email: payload.email || '',
+        phone: payload.phone || '',
+        role: payload.role,
+        is_blocked: Boolean(payload.is_blocked),
+        new_password: payload.new_password,
+      }),
+    });
+  },
+
+  async deleteUser(id: string): Promise<{ action: string; message: string; user_id: string }> {
+    return request(`/users/${id}`, { method: 'DELETE' });
+  },
+
+  // Stores, CNPJ & CEP
   async getStores(): Promise<Store[]> {
     const data = await request<Store[]>('/stores');
     return Array.isArray(data) ? data : [];
   },
 
-  // Dashboard / Analytics
+  async createStore(name: string, cnpj?: string, address?: string): Promise<Store> {
+    return request<Store>('/stores', {
+      method: 'POST',
+      body: JSON.stringify({ name, cnpj: cnpj || '', address: address || '' }),
+    });
+  },
+
+  async updateStore(id: string, data: { name: string; cnpj?: string; address?: string }): Promise<Store> {
+    return request<Store>(`/stores/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name: data.name, cnpj: data.cnpj || '', address: data.address || '' }),
+    });
+  },
+
+  async deleteStore(id: string): Promise<{ message: string; id: string }> {
+    return request(`/stores/${id}`, { method: 'DELETE' });
+  },
+
+  async lookupCNPJ(cnpj: string): Promise<CNPJDetails> {
+    const clean = cnpj.replace(/\D/g, '');
+    return request<CNPJDetails>(`/cnpj/${clean}`);
+  },
+
+  async lookupCEP(cep: string): Promise<CEPDetails> {
+    const clean = cep.replace(/\D/g, '');
+    return request<CEPDetails>(`/cep/${clean}`);
+  },
+
+  // Dashboard / Analytics / Catálogo
   async getSummary(): Promise<GlobalSummaryView> {
     return request<GlobalSummaryView>('/analytics/summary');
+  },
+
+  async searchProducts(query: string): Promise<CanonicalProduct[]> {
+    const data = await request<CanonicalProduct[]>(
+      `/analytics/search-products?q=${encodeURIComponent(query)}`
+    );
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getCatalogWithPrices(): Promise<CatalogItemView[]> {
+    const data = await request<CatalogItemView[]>('/analytics/catalog-prices');
+    return Array.isArray(data) ? data : [];
+  },
+
+  async getPriceComparison(productId: string): Promise<PriceComparisonView> {
+    return request<PriceComparisonView>(`/analytics/price-comparison/${productId}`);
+  },
+
+  async getMonthlyOscillation(productId: string): Promise<MonthlyPriceOscillation> {
+    return request<MonthlyPriceOscillation>(`/analytics/price-oscillation/${productId}`);
   },
 
   // Compras
@@ -149,7 +307,45 @@ export const api = {
     return request<Purchase>(`/purchases/${id}`);
   },
 
-  // Leitura NFC-e via Chave de Acesso / URL da SEFAZ
+  async createManualPurchase(purchase: Partial<Purchase>): Promise<Purchase> {
+    return request<Purchase>('/purchases/manual', {
+      method: 'POST',
+      body: JSON.stringify(purchase),
+    });
+  },
+
+  async confirmPurchase(id: string, purchase: Partial<Purchase>): Promise<Purchase> {
+    return request<Purchase>(`/purchases/${id}/confirm`, {
+      method: 'PUT',
+      body: JSON.stringify(purchase),
+    });
+  },
+
+  async updatePurchase(id: string, purchase: Partial<Purchase>): Promise<Purchase> {
+    return request<Purchase>(`/purchases/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(purchase),
+    });
+  },
+
+  async deletePurchase(id: string): Promise<DeletePurchaseResponse> {
+    return request<DeletePurchaseResponse>(`/purchases/${id}`, { method: 'DELETE' });
+  },
+
+  async deletePurchaseItem(purchaseId: string, itemId: string): Promise<DeletePurchaseItemResponse> {
+    return request<DeletePurchaseItemResponse>(`/purchases/${purchaseId}/items/${itemId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async updatePurchaseShared(id: string, isShared: boolean): Promise<{ status: string; message: string }> {
+    return request(`/purchases/${id}/shared`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_shared: isShared }),
+    });
+  },
+
+  // Leitura NFC-e via Chave de Acesso / URL da SEFAZ (cria rascunho DRAFT)
   async processFiscalKey(fiscalKey: string): Promise<Purchase> {
     return request<Purchase>('/purchases/sefaz', {
       method: 'POST',
@@ -157,36 +353,47 @@ export const api = {
     });
   },
 
-  // Upload de Recibo / Áudio (compatível com a New Architecture do React Native 0.88 / Expo SDK 58)
-  async uploadReceipt(fileUri: string, mimeType = 'audio/m4a'): Promise<Purchase> {
-    const baseUrl = await getBaseUrl();
+  // Upload de Recibo (Foto/PDF) ou Áudio
+  async uploadReceipt(fileUri: string, mimeType = 'audio/m4a'): Promise<UploadReceiptResponse> {
+    const baseUrl = await requireBaseUrl();
     const token = await storage.getToken();
     const url = `${baseUrl}/purchases/upload`;
 
     const headers: Record<string, string> = {
-      'Accept': 'application/json',
+      Accept: 'application/json',
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    console.log(`[Upload] Enviando arquivo ${fileUri} para ${url}`);
-
-    // Na New Architecture do mobile, o FileSystem.uploadAsync faz streaming nativo sem quebrar o FormData
     if (Platform.OS !== 'web' && typeof FileSystem.uploadAsync === 'function') {
-      const res = await FileSystem.uploadAsync(url, fileUri, {
-        httpMethod: 'POST',
-        uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-        fieldName: 'file',
-        mimeType: mimeType,
-        headers,
-      });
-
-      if (res.status >= 200 && res.status < 300) {
-        return JSON.parse(res.body);
+      let res: FileSystem.FileSystemUploadResult;
+      try {
+        res = await FileSystem.uploadAsync(url, fileUri, {
+          httpMethod: 'POST',
+          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+          fieldName: 'file',
+          mimeType,
+          headers,
+        });
+      } catch (netErr: unknown) {
+        const msg = netErr instanceof Error ? netErr.message : String(netErr);
+        console.error(`[API Upload Error] ${url}:`, msg);
+        throw new Error(
+          `Falha de conexão em ${url}. Verifique se o servidor Go está ativo e acessível.`
+        );
       }
 
-      let errorMsg = `Erro ${res.status}`;
+      if (res.status === 401) {
+        await handleUnauthorized();
+        throw new Error('Sessão expirada. Faça login novamente.');
+      }
+
+      if (res.status >= 200 && res.status < 300) {
+        return JSON.parse(res.body) as UploadReceiptResponse;
+      }
+
+      let errorMsg = `Erro HTTP ${res.status}`;
       try {
         const json = JSON.parse(res.body);
         errorMsg = json.error || errorMsg;
@@ -194,14 +401,14 @@ export const api = {
       throw new Error(errorMsg);
     }
 
-    // Fallback via Blob (Web ou runtime com Blob WHATWG)
+    // Fallback via Blob (Web)
     const fileResp = await fetch(fileUri);
     const blob = await fileResp.blob();
     const formData = new FormData();
-    const filename = fileUri.split('/').pop() || 'recording.m4a';
+    const filename = fileUri.split('/').pop() || 'upload.bin';
     formData.append('file', blob, filename);
 
-    return request<Purchase>('/purchases/upload', {
+    return request<UploadReceiptResponse>('/purchases/upload', {
       method: 'POST',
       body: formData,
     });
@@ -220,13 +427,38 @@ export const api = {
     });
   },
 
+  async togglePantryMonitored(id: string, isMonitored: boolean): Promise<void> {
+    await request(`/pantry/${id}/monitor`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_monitored: isMonitored }),
+    });
+  },
+
+  async recalculatePantry(): Promise<{ message: string }> {
+    return request<{ message: string }>('/pantry/recalculate', {
+      method: 'POST',
+    });
+  },
+
   // Rateio & Balanço Doméstico (SplitWise Pix)
   async getHouseholdBalance(): Promise<HouseholdBalanceView> {
     return request<HouseholdBalanceView>('/settlements/balance');
   },
 
-  async getSettlementTransfers(limit = 20): Promise<SettlementTransfer[]> {
-    const data = await request<SettlementTransfer[]>(`/settlements/transfers?limit=${limit}`);
-    return Array.isArray(data) ? data : [];
+  async createSettlementTransfer(data: CreateTransferRequest): Promise<SettlementTransfer> {
+    return request<SettlementTransfer>('/settlements/transfers', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async updateUserSplitConfig(
+    id: string,
+    data: UpdateUserSplitConfigRequest
+  ): Promise<{ status: string; message: string }> {
+    return request(`/users/${id}/split-config`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
   },
 };

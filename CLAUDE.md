@@ -1,0 +1,6 @@
+- There is no endpoint that wipes the database (the old `/admin/reset-database` was removed). Never truncate or reset the real database; for tests use a throwaway container.
+- Backend checks (from `backend/`): `go vet ./...` and `go test ./...`. The postgres integration test only runs with `TEST_DATABASE_URL` set, e.g. `docker run --rm -d -p 55432:5432 -e POSTGRES_PASSWORD=it -e POSTGRES_DB=it pgvector/pgvector:pg16` and `TEST_DATABASE_URL=postgres://postgres:it@localhost:55432/it?sslmode=disable`.
+- After changing HTTP handlers or their swag comments, regenerate docs: `swag init -g cmd/server/main.go -o docs` (in `backend/`).
+- Frontend check (from `frontend/`): `npx svelte-check --tsconfig ./tsconfig.app.json`. Mobile check (from `mobile/`): `npx tsc --noEmit`.
+- Schema changes go in `RunAutoMigrations` (`backend/internal/adapters/repositories/postgres/postgres_repos.go`); there is no migrations folder.
+- Files use CRLF; `gofmt -l` flags them only for that, git normalizes it. Python is not installed on this machine.

@@ -37,7 +37,13 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Permita o acesso à câmera para ler QR Codes de notas fiscais."
+          "cameraPermission": "Permita o acesso à câmera para ler QR Codes e fotografar cupons fiscais."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Permita o acesso ao microfone para registrar compras por comando de voz com IA."
         }
       ],
       "expo-secure-store"
