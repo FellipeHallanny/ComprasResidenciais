@@ -6,7 +6,7 @@ Household purchase tracker: NFC-e receipts, pantry, price analytics, shared-expe
 - `backend/`: Go 1.27, Gin, PostgreSQL 16 + pgvector, Gemini (vision/audio/embeddings), Telegram bot, MCP server (`cmd/mcp`), Swagger via swag. Deployed on Fly.io (`fly.toml`) with Supabase Postgres.
 - `frontend/`: Svelte 5 (runes) + Vite + Tailwind 4, TypeScript. Deployed on Cloudflare Pages.
 - `mobile/`: Expo Router (React Native) + NativeWind, TypeScript.
-- Root `docker-compose.yml`: postgres + optional monitoring profile (Prometheus/Grafana).
+- Root `docker-compose.yml`: postgres + optional `monitoring` profile (Prometheus, Grafana, Jaeger): `docker compose --profile monitoring up -d`.
 
 ## Architecture (backend, hexagonal)
 - `internal/core/domain` entities and pure rules; `internal/core/ports` interfaces; `internal/core/services` use cases.
@@ -28,7 +28,8 @@ Household purchase tracker: NFC-e receipts, pantry, price analytics, shared-expe
 
 ## Rules
 - There is no endpoint that wipes the database (the old `/admin/reset-database` was removed). Never truncate or reset the real database; for tests use a throwaway container.
-- Schema changes go in `RunAutoMigrations` (`backend/internal/adapters/repositories/postgres/postgres_repos.go`), applied on startup. The root `migrations/` folder is untracked and unused.
+- Schema changes go in `RunAutoMigrations` (`backend/internal/adapters/repositories/postgres/postgres_repos.go`), applied on startup. Ignore the root `migrations/` folder: it only holds an empty leftover directory.
+- Never reuse the prod Telegram bot token locally: two processes on one token get 409 errors and lose messages.
 - Svelte code uses Svelte 5 runes (`$state`, `$derived`, `$props`), not Svelte 4 stores/slots; see `skill-svelte5.md`.
 - Production pending items are tracked in `docs/pendencias-producao.md`.
 - Files use CRLF; `gofmt -l` flags them only for that, git normalizes it. Python is not installed on this machine.
