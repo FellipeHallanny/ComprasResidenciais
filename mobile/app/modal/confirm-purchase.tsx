@@ -10,6 +10,7 @@ import {
   Switch,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { DecimalInput } from '../../components/DecimalInput';
 import { CheckCircle2, Trash2, Store as StoreIcon, User as UserIcon, Calendar, AlertCircle } from 'lucide-react-native';
 import { api } from '../../services/api';
 import { formatBRL, formatDateBR } from '../../services/format';
@@ -400,30 +401,27 @@ export default function ConfirmPurchaseModal() {
               <View className="flex-row gap-2">
                 <View className="flex-1">
                   <Text className="text-slate-500 text-[10px] mb-1">Qtd</Text>
-                  <TextInput
-                    value={String(item.quantity)}
+                  <DecimalInput
+                    value={item.quantity}
                     onChangeText={(t) => updateItem(idx, { quantity: parseDecimal(t) || 1 })}
-                    keyboardType="decimal-pad"
                     className="bg-dark-900 border border-dark-700 text-white rounded-lg px-2.5 py-1.5 text-xs font-mono"
                   />
                 </View>
 
                 <View className="flex-1">
                   <Text className="text-slate-500 text-[10px] mb-1">Emb. ({item.package_unit})</Text>
-                  <TextInput
-                    value={String(item.package_size)}
+                  <DecimalInput
+                    value={item.package_size}
                     onChangeText={(t) => updateItem(idx, { package_size: parseDecimal(t) || 1 })}
-                    keyboardType="decimal-pad"
                     className="bg-dark-900 border border-dark-700 text-white rounded-lg px-2.5 py-1.5 text-xs font-mono"
                   />
                 </View>
 
                 <View className="flex-1">
                   <Text className="text-slate-500 text-[10px] mb-1">Total (R$)</Text>
-                  <TextInput
-                    value={String(item.total_price)}
+                  <DecimalInput
+                    value={item.total_price}
                     onChangeText={(t) => updateItem(idx, { total_price: parseDecimal(t) })}
-                    keyboardType="decimal-pad"
                     className="bg-dark-900 border border-dark-700 text-emerald-400 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold"
                   />
                 </View>
