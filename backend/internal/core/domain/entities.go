@@ -182,6 +182,12 @@ func (item *PurchaseItem) NormalizeUnits() error {
 		item.PackageUnit = "un"
 	}
 
+	// g/ml: converte o tamanho para a unidade base (kg/L); sem isso "800 g" seria regravado como "800 kg".
+	if baseMultiplier == 0.001 {
+		item.PackageSize /= 1000
+		baseMultiplier = 1.0
+	}
+
 	item.TotalUnits = item.Quantity * item.PackageSize * baseMultiplier
 
 	effectivePrice := item.TotalPrice - item.Discount
