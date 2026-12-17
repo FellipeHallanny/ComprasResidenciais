@@ -60,6 +60,22 @@ func TestPurchaseItem_NormalizeUnits_GramsConversion(t *testing.T) {
 	}
 }
 
+func TestPurchaseItem_NormalizeUnits_GramsConvertsPackageSizeAndIsIdempotent(t *testing.T) {
+	item := domain.PurchaseItem{Quantity: 1, PackageSize: 800, PackageUnit: "g", TotalPrice: 5.92}
+
+	for i := 0; i < 2; i++ { // regravar uma compra já normalizada não pode converter de novo
+		if err := item.NormalizeUnits(); err != nil {
+			t.Fatalf("NormalizeUnits returned error: %v", err)
+		}
+		if item.PackageUnit != "kg" || item.PackageSize != 0.8 {
+			t.Fatalf("passada %d: esperava 0.8 kg, veio %v %s", i+1, item.PackageSize, item.PackageUnit)
+		}
+		if item.NormalizedPrice < 7.39 || item.NormalizedPrice > 7.41 {
+			t.Fatalf("passada %d: esperava ~7.40/kg, veio %f", i+1, item.NormalizedPrice)
+		}
+	}
+}
+
 func TestPurchaseItem_NormalizeUnits_MillilitersConversion(t *testing.T) {
 	// Exemplo: 12 caixas de Leite 1000ml por R$ 48,00 -> R$ 4,00 / L
 	item := domain.PurchaseItem{
