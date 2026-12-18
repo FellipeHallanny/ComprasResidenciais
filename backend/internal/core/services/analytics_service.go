@@ -82,8 +82,12 @@ func (s *analyticsService) SearchProducts(ctx context.Context, query string) ([]
 	return []domain.CanonicalProduct{}, nil
 }
 
-func (s *analyticsService) GetCatalogWithPrices(ctx context.Context) ([]domain.CatalogItemView, error) {
-	return s.purchaseRepo.GetCatalogWithPrices(ctx)
+func (s *analyticsService) GetCatalogWithPrices(ctx context.Context, q domain.CatalogQuery) ([]domain.CatalogItemView, error) {
+	return s.purchaseRepo.GetCatalogWithPrices(ctx, q)
+}
+
+func (s *analyticsService) GetCatalogCategories(ctx context.Context) ([]string, error) {
+	return s.purchaseRepo.GetCatalogCategories(ctx)
 }
 
 // --- UserService Implementation ---

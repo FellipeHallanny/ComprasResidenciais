@@ -42,9 +42,9 @@
   let summary = $state<GlobalSummaryView | null>(null);
   let users = $state<User[]>([]);
   let stores = $state<Store[]>([]);
-  let purchases = $state<Purchase[]>([]);
+  // A lista de compras pagina sozinha; incrementar pede para ela recarregar a primeira página
+  let purchasesReloadKey = $state(0);
   let loadingSummary = $state(false);
-  let loadingPurchases = $state(false);
   let loadingUsers = $state(false);
   let loadingStores = $state(false);
 
@@ -59,21 +59,18 @@
     loadingSummary = true;
     loadingUsers = true;
     loadingStores = true;
-    loadingPurchases = true;
 
     try {
-      const [sumRes, usersRes, storesRes, purchasesRes, pantryRes] = await Promise.all([
+      const [sumRes, usersRes, storesRes, pantryRes] = await Promise.all([
         api.getSummary().catch(() => null),
         api.getUsers().catch(() => []),
         api.getStores().catch(() => []),
-        api.getPurchases(50).catch(() => []),
         api.getPantryItems().catch(() => []),
       ]);
 
       summary = sumRes;
       users = Array.isArray(usersRes) ? usersRes : [];
       stores = Array.isArray(storesRes) ? storesRes : [];
-      purchases = Array.isArray(purchasesRes) ? purchasesRes : [];
       if (Array.isArray(pantryRes)) {
         pantryAlertCount = pantryRes.filter((it) => it.is_monitored && (it.status === 'RUNNING_LOW' || it.status === 'OUT_OF_STOCK')).length;
       }
@@ -81,7 +78,6 @@
       loadingSummary = false;
       loadingUsers = false;
       loadingStores = false;
-      loadingPurchases = false;
     }
   }
 
@@ -95,7 +91,7 @@
   }
 
   async function refreshPurchases() {
-    purchases = await api.getPurchases(50).catch(() => []);
+    purchasesReloadKey++;
     summary = await api.getSummary().catch(() => null);
   }
 
@@ -407,10 +403,9 @@
       {:else if activeTab === 'purchases'}
         <!-- Lista Geral de Compras Registradas -->
         <PurchaseList
-          {purchases}
           {stores}
           {users}
-          loading={loadingPurchases}
+          reloadKey={purchasesReloadKey}
           onrefresh={refreshPurchases}
           oneditpurchase={handleEditPurchase}
           ondeletepurchase={handlePurchaseDeleted}

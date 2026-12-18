@@ -69,7 +69,7 @@ type PurchaseRepository interface {
 	UpdatePurchase(ctx context.Context, purchase *domain.Purchase) error
 	UpdateDraftMetadata(ctx context.Context, id, userID uuid.UUID, origin domain.PurchaseOrigin) error
 	GetPurchaseByID(ctx context.Context, id uuid.UUID) (*domain.Purchase, error)
-	ListPurchases(ctx context.Context, limit int, offset int) ([]domain.Purchase, error)
+	ListPurchases(ctx context.Context, limit int, offset int, status domain.PurchaseStatus) ([]domain.Purchase, error)
 	DeletePurchase(ctx context.Context, id uuid.UUID) error
 	DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error)
 	// ExistsByFiscalKey diz se já há compra (rascunho ou confirmada) com esta chave de acesso da nota
@@ -79,7 +79,8 @@ type PurchaseRepository interface {
 	GetPriceComparison(ctx context.Context, canonicalProductID uuid.UUID) (*domain.PriceComparisonView, error)
 	GetMonthlyOscillation(ctx context.Context, canonicalProductID uuid.UUID) (*domain.MonthlyPriceOscillation, error)
 	GetGlobalSummary(ctx context.Context, month time.Time) (*domain.GlobalSummaryView, error)
-	GetCatalogWithPrices(ctx context.Context) ([]domain.CatalogItemView, error)
+	GetCatalogWithPrices(ctx context.Context, q domain.CatalogQuery) ([]domain.CatalogItemView, error)
+	GetCatalogCategories(ctx context.Context) ([]string, error)
 }
 
 // ProductPurchasePoint representa um registro histórico de compra para cálculo de consumo
@@ -158,7 +159,7 @@ type PurchaseService interface {
 	UpdatePurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	CreateManualPurchase(ctx context.Context, purchase *domain.Purchase) (*domain.Purchase, error)
 	GetPurchase(ctx context.Context, id uuid.UUID) (*domain.Purchase, error)
-	ListPurchases(ctx context.Context, limit, offset int) ([]domain.Purchase, error)
+	ListPurchases(ctx context.Context, limit, offset int, status domain.PurchaseStatus) ([]domain.Purchase, error)
 	DeletePurchase(ctx context.Context, id uuid.UUID) error
 	DeletePurchaseItem(ctx context.Context, purchaseID, itemID uuid.UUID) (*domain.Purchase, error)
 	SetPantryService(pantryService PantryService)
@@ -171,7 +172,8 @@ type AnalyticsService interface {
 	GetMonthlyOscillation(ctx context.Context, canonicalProductID uuid.UUID) (*domain.MonthlyPriceOscillation, error)
 	GetGlobalSummary(ctx context.Context, month time.Time) (*domain.GlobalSummaryView, error)
 	SearchProducts(ctx context.Context, query string) ([]domain.CanonicalProduct, error)
-	GetCatalogWithPrices(ctx context.Context) ([]domain.CatalogItemView, error)
+	GetCatalogWithPrices(ctx context.Context, q domain.CatalogQuery) ([]domain.CatalogItemView, error)
+	GetCatalogCategories(ctx context.Context) ([]string, error)
 }
 
 // UserService define os casos de uso para gerenciamento de moradores

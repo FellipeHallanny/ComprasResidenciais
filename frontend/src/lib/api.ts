@@ -228,8 +228,9 @@ export const api = {
   },
 
   // Purchases
-  getPurchases: async (limit = 20, offset = 0): Promise<Purchase[]> => {
-    const res = await authFetch(`${API_BASE}/purchases?limit=${limit}&offset=${offset}`);
+  getPurchases: async (limit = 20, offset = 0, status = '', signal?: AbortSignal): Promise<Purchase[]> => {
+    const statusParam = status ? `&status=${encodeURIComponent(status)}` : '';
+    const res = await authFetch(`${API_BASE}/purchases?limit=${limit}&offset=${offset}${statusParam}`, { signal });
     const data = await handleResponse<Purchase[]>(res);
     return Array.isArray(data) ? data : [];
   },
@@ -312,9 +313,24 @@ export const api = {
     return Array.isArray(data) ? data : [];
   },
 
-  getCatalogWithPrices: async (): Promise<CatalogItemView[]> => {
-    const res = await authFetch(`${API_BASE}/analytics/catalog-prices`);
+  // Sem params devolve o catálogo inteiro; com limit pagina e filtra no servidor
+  getCatalogWithPrices: async (
+    params: { limit?: number; offset?: number; q?: string; category?: string; sort?: string } = {},
+    signal?: AbortSignal
+  ): Promise<CatalogItemView[]> => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== '') qs.set(k, String(v));
+    }
+    const query = qs.toString();
+    const res = await authFetch(`${API_BASE}/analytics/catalog-prices${query ? `?${query}` : ''}`, { signal });
     const data = await handleResponse<CatalogItemView[]>(res);
+    return Array.isArray(data) ? data : [];
+  },
+
+  getCatalogCategories: async (): Promise<string[]> => {
+    const res = await authFetch(`${API_BASE}/analytics/catalog-categories`);
+    const data = await handleResponse<string[]>(res);
     return Array.isArray(data) ? data : [];
   },
 

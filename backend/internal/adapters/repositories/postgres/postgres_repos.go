@@ -914,12 +914,15 @@ func (r *purchaseRepo) GetPurchaseByID(ctx context.Context, id uuid.UUID) (*doma
 	return &p, nil
 }
 
-func (r *purchaseRepo) ListPurchases(ctx context.Context, limit int, offset int) ([]domain.Purchase, error) {
+func (r *purchaseRepo) ListPurchases(ctx context.Context, limit int, offset int, status domain.PurchaseStatus) ([]domain.Purchase, error) {
+	// id desempata compras com o mesmo purchased_at, para nenhuma repetir ou sumir entre páginas
 	query := `
 		SELECT id, COALESCE(user_id, '00000000-0000-0000-0000-000000000000'::uuid), store_id, total_amount, purchased_at, status, origin, COALESCE(fiscal_key, ''), COALESCE(discount, 0), COALESCE(is_shared, TRUE), created_at, updated_at
-		FROM purchases ORDER BY purchased_at DESC LIMIT $1 OFFSET $2
+		FROM purchases
+		WHERE ($3 = '' OR status = $3)
+		ORDER BY purchased_at DESC, id DESC LIMIT $1 OFFSET $2
 	`
-	rows, err := r.pool.Query(ctx, query, limit, offset)
+	rows, err := r.pool.Query(ctx, query, limit, offset, string(status))
 	if err != nil {
 		return nil, err
 	}
@@ -1199,8 +1202,35 @@ func (r *purchaseRepo) GetGlobalSummary(ctx context.Context, month time.Time) (*
 	return summary, nil
 }
 
-func (r *purchaseRepo) GetCatalogWithPrices(ctx context.Context) ([]domain.CatalogItemView, error) {
-	query := `
+// catalogOrderBy traduz os valores de domain.CatalogSorts (já validados) em ORDER BY fixo; cp.id desempata entre páginas
+var catalogOrderBy = map[string]string{
+	"alpha-asc":      "cp.name ASC, cp.id ASC",
+	"alpha-desc":     "cp.name DESC, cp.id ASC",
+	"date-desc":      "COALESCE(ps.last_purchased_at, ri.purchased_at, cp.created_at) DESC NULLS LAST, cp.name ASC, cp.id ASC",
+	"date-asc":       "COALESCE(ps.last_purchased_at, ri.purchased_at, cp.created_at) ASC NULLS FIRST, cp.name ASC, cp.id ASC",
+	"price-asc":      "CASE WHEN ri.normalized_price > 0 THEN ri.normalized_price END ASC NULLS LAST, cp.name ASC, cp.id ASC",
+	"purchases-desc": "COALESCE(ps.total_purchases, 0) DESC, cp.name ASC, cp.id ASC",
+}
+
+func (r *purchaseRepo) GetCatalogCategories(ctx context.Context) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT TRIM(COALESCE(category, 'Geral')) AS c
+		FROM canonical_products
+		WHERE TRIM(COALESCE(category, 'Geral')) <> ''
+		ORDER BY c
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query catalog categories: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func (r *purchaseRepo) GetCatalogWithPrices(ctx context.Context, q domain.CatalogQuery) ([]domain.CatalogItemView, error) {
+	orderBy, ok := catalogOrderBy[q.Sort]
+	if !ok {
+		orderBy = catalogOrderBy["alpha-asc"]
+	}
+	query := fmt.Sprintf(`
 		WITH product_stats AS (
 			SELECT 
 				pi.canonical_product_id,
@@ -1247,9 +1277,14 @@ func (r *purchaseRepo) GetCatalogWithPrices(ctx context.Context) ([]domain.Catal
 		FROM canonical_products cp
 		LEFT JOIN ranked_items ri ON ri.canonical_product_id = cp.id AND ri.rn = 1
 		LEFT JOIN product_stats ps ON ps.canonical_product_id = cp.id
-		ORDER BY cp.name ASC;
-	`
-	rows, err := r.pool.Query(ctx, query)
+		WHERE ($1 = '' OR strpos(LOWER(translate(cp.name || ' ' || COALESCE(cp.category, '') || ' ' || COALESCE(ri.store_name, ''), '%[1]s', '%[2]s')),
+		                         LOWER(translate($1, '%[1]s', '%[2]s'))) > 0)
+		  AND ($2 = '' OR TRIM(COALESCE(cp.category, 'Geral')) = $2)
+		ORDER BY %[3]s
+		LIMIT $3 OFFSET $4
+	`, sqlAccentFrom, sqlAccentTo, orderBy)
+	// shortcut: as CTEs agregam o catálogo inteiro a cada página; ok para centenas/milhares de produtos, revisar se o catálogo crescer muito
+	rows, err := r.pool.Query(ctx, query, q.Search, q.Category, q.Limit, q.Offset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query catalog with prices: %w", err)
 	}

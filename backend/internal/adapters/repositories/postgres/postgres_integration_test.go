@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -225,5 +226,139 @@ func TestIntegration_ProductMatchingAndSearchQueries(t *testing.T) {
 	}
 	if hits, err := products.SearchByName(ctx, "%"); err != nil || len(hits) != 0 {
 		t.Fatalf("curinga %% não deveria casar tudo: hits=%v err=%v", hits, err)
+	}
+}
+
+func TestIntegration_CatalogPagination(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	products := NewCanonicalProductRepository(pool)
+	purchases := NewPurchaseRepository(pool)
+
+	suffix := uuid.NewString()[:6]
+	category := "Paginação " + suffix
+	now := time.Now()
+	for _, name := range []string{"PÃO", "ARROZ", "CAFÉ", "FEIJÃO", "MACARRÃO"} {
+		p := &domain.CanonicalProduct{ID: uuid.New(), Name: name + " " + suffix, Category: category, BaseUnit: "un",
+			Embedding: makeUnitVector768(0, 1, 1.0, 0.0), CreatedAt: now, UpdatedAt: now}
+		if err := products.Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	full, err := purchases.GetCatalogWithPrices(ctx, domain.CatalogQuery{Category: category})
+	if err != nil || len(full) != 5 {
+		t.Fatalf("esperava 5 itens sem limit, got=%d err=%v", len(full), err)
+	}
+	for i := 1; i < len(full); i++ {
+		if full[i-1].Name > full[i].Name {
+			t.Fatalf("sem limit deveria manter ordem por nome: %v", full)
+		}
+	}
+
+	// Em toda ordenação, páginas de 2 somam o mesmo que a consulta sem limit, na mesma ordem
+	for _, sort := range domain.CatalogSorts {
+		all, err := purchases.GetCatalogWithPrices(ctx, domain.CatalogQuery{Category: category, Sort: sort})
+		if err != nil {
+			t.Fatalf("sort %s: %v", sort, err)
+		}
+		var paged []domain.CatalogItemView
+		for offset := 0; ; offset += 2 {
+			limit := 2
+			page, err := purchases.GetCatalogWithPrices(ctx, domain.CatalogQuery{Category: category, Limit: &limit, Offset: offset, Sort: sort})
+			if err != nil {
+				t.Fatalf("sort %s: %v", sort, err)
+			}
+			paged = append(paged, page...)
+			if len(page) < limit {
+				break
+			}
+		}
+		if len(paged) != len(all) || len(all) != 5 {
+			t.Fatalf("sort %s: páginas somam %d, completo %d", sort, len(paged), len(all))
+		}
+		for i := range all {
+			if paged[i].ID != all[i].ID {
+				t.Fatalf("sort %s: item %d difere entre paginado e completo: %s x %s", sort, i, paged[i].Name, all[i].Name)
+			}
+		}
+	}
+
+	hits, err := purchases.GetCatalogWithPrices(ctx, domain.CatalogQuery{Search: "cafe " + suffix, Category: category})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("busca sem acento deveria achar 1 item, got=%v err=%v", hits, err)
+	}
+
+	cats, err := purchases.GetCatalogCategories(ctx)
+	if err != nil || !slices.Contains(cats, category) {
+		t.Fatalf("categorias deveriam incluir %q, got=%v err=%v", category, cats, err)
+	}
+}
+
+func TestIntegration_ListPurchasesPaginationAndStatus(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	purchases := NewPurchaseRepository(pool)
+	store, err := NewStoreRepository(pool).FindOrCreateByName(ctx, "Loja Paginação "+uuid.NewString()[:6], "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Mesmo purchased_at em todas: só o desempate por id evita repetição/perda entre páginas
+	when := time.Now().Truncate(time.Second)
+	drafts := map[uuid.UUID]bool{}
+	for i := range 5 {
+		status := domain.PurchaseStatusConfirmed
+		if i < 3 {
+			status = domain.PurchaseStatusDraft
+		}
+		p := &domain.Purchase{ID: uuid.New(), StoreID: store.ID, PurchasedAt: when, CreatedAt: when, UpdatedAt: when,
+			Status: status, Origin: domain.PurchaseOriginManual, IsShared: true, TotalAmount: 1,
+			Items: []domain.PurchaseItem{{RawDescription: "X", Quantity: 1, PackageSize: 1, PackageUnit: "un", TotalUnits: 1, TotalPrice: 1, UnitPrice: 1, NormalizedPrice: 1}}}
+		if err := purchases.CreatePurchase(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if status == domain.PurchaseStatusDraft {
+			drafts[p.ID] = true
+		}
+	}
+
+	seen := map[uuid.UUID]int{}
+	for offset := 0; ; offset += 2 {
+		page, err := purchases.ListPurchases(ctx, 2, offset, domain.PurchaseStatusDraft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range page {
+			if p.Status != domain.PurchaseStatusDraft {
+				t.Fatalf("filtro DRAFT devolveu %s", p.Status)
+			}
+			seen[p.ID]++
+		}
+		if len(page) < 2 {
+			break
+		}
+	}
+	for id, n := range seen {
+		if n != 1 {
+			t.Fatalf("compra %s apareceu %d vezes entre páginas", id, n)
+		}
+	}
+	for id := range drafts {
+		if seen[id] != 1 {
+			t.Fatalf("rascunho %s sumiu da paginação", id)
+		}
+	}
+
+	all, err := purchases.ListPurchases(ctx, 200, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statuses := map[domain.PurchaseStatus]bool{}
+	for _, p := range all {
+		statuses[p.Status] = true
+	}
+	if !statuses[domain.PurchaseStatusDraft] || !statuses[domain.PurchaseStatusConfirmed] {
+		t.Fatalf("sem status deveria trazer rascunhos e confirmadas: %v", statuses)
 	}
 }

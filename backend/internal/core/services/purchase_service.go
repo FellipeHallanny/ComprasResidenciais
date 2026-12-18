@@ -548,14 +548,14 @@ func (s *purchaseService) GetPurchase(ctx context.Context, id uuid.UUID) (*domai
 	return s.purchaseRepo.GetPurchaseByID(ctx, id)
 }
 
-func (s *purchaseService) ListPurchases(ctx context.Context, limit, offset int) ([]domain.Purchase, error) {
+func (s *purchaseService) ListPurchases(ctx context.Context, limit, offset int, status domain.PurchaseStatus) ([]domain.Purchase, error) {
 	// Teto evita que ?limit=2000000000 reserve memória gigante e derrube o processo
 	if limit <= 0 {
 		limit = 20
 	}
 	limit = min(limit, 200)
 	offset = max(offset, 0)
-	return s.purchaseRepo.ListPurchases(ctx, limit, offset)
+	return s.purchaseRepo.ListPurchases(ctx, limit, offset, status)
 }
 
 func (s *purchaseService) DeletePurchase(ctx context.Context, id uuid.UUID) error {

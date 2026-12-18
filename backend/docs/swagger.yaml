@@ -328,6 +328,9 @@ definitions:
     properties:
       canonical_product_id:
         type: string
+      canonical_product_name:
+        description: nome do produto canônico vinculado (somente leitura)
+        type: string
       created_at:
         type: string
       discount:
@@ -352,6 +355,10 @@ definitions:
       raw_description:
         description: 'ex: "ARROZ TIPO 1 TJ 5KG"'
         type: string
+      skip_auto_match:
+        description: true quando o usuário desvincula manualmente para criar produto
+          próprio
+        type: boolean
       total_price:
         description: 'ex: 23.90'
         type: number
@@ -686,10 +693,64 @@ info:
   title: Pechincha API
   version: "1.0"
 paths:
+  /analytics/catalog-categories:
+    get:
+      description: Lista as categorias distintas dos produtos canônicos, para filtrar
+        o catálogo paginado
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              type: string
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Categorias do catálogo
+      tags:
+      - Analytics
   /analytics/catalog-prices:
     get:
-      description: Retorna todos os produtos canônicos com menor preço unitário registrado
-        e estabelecimento correspondente
+      description: Retorna os produtos canônicos com menor preço unitário registrado
+        e estabelecimento correspondente. Sem parâmetros devolve a lista completa
+        em ordem alfabética (comportamento original); com limit pagina, filtra e ordena
+        no servidor.
+      parameters:
+      - description: 'Itens por página (sem valor: lista completa; máximo 100, acima
+          disso usa 100; <= 0 ou não numérico: 400)'
+        in: query
+        name: limit
+        type: integer
+      - description: 'Deslocamento para paginação (padrão: 0; negativo ou não numérico:
+          400)'
+        in: query
+        name: offset
+        type: integer
+      - description: Busca sem acento em nome, categoria e loja mais barata
+        in: query
+        name: q
+        type: string
+      - description: Categoria exata (ver /analytics/catalog-categories)
+        in: query
+        name: category
+        type: string
+      - description: 'Ordenação (padrão: alpha-asc)'
+        enum:
+        - alpha-asc
+        - alpha-desc
+        - date-desc
+        - date-asc
+        - price-asc
+        - purchases-desc
+        in: query
+        name: sort
+        type: string
       produces:
       - application/json
       responses:
@@ -699,6 +760,10 @@ paths:
             items:
               $ref: '#/definitions/domain.CatalogItemView'
             type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -1116,14 +1181,23 @@ paths:
     get:
       description: Retorna a lista paginada de compras registradas
       parameters:
-      - description: 'Quantidade de registros (padrão: 20)'
+      - description: 'Quantidade de registros (padrão: 20; <= 0 vira 20; máximo 200;
+          não numérico: 400)'
         in: query
         name: limit
         type: integer
-      - description: 'Deslocamento para paginação (padrão: 0)'
+      - description: 'Deslocamento para paginação (padrão: 0; negativo vira 0; não
+          numérico: 400)'
         in: query
         name: offset
         type: integer
+      - description: 'Filtra por status (padrão: todos)'
+        enum:
+        - DRAFT
+        - CONFIRMED
+        in: query
+        name: status
+        type: string
       produces:
       - application/json
       responses:
@@ -1133,6 +1207,10 @@ paths:
             items:
               $ref: '#/definitions/domain.Purchase'
             type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -1368,6 +1446,14 @@ paths:
             $ref: '#/definitions/http.MessageResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "403":
+          description: Acesso negado
+          schema:
+            $ref: '#/definitions/http.ErrorResponse'
+        "404":
+          description: Compra não encontrada
           schema:
             $ref: '#/definitions/http.ErrorResponse'
       security:
