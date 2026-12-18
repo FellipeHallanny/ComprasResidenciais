@@ -17,22 +17,24 @@
     Loader2
   } from '@lucide/svelte';
   import { api } from '../lib/api';
+  import { untrack } from 'svelte';
   import { auth } from '../lib/auth.svelte';
   import { formatDateBR } from '../lib/date';
 
   interface Props {
-    purchases: Purchase[];
     stores: Store[];
     users: User[];
-    loading: boolean;
+    // Incrementado pelo App após criar/editar/excluir para recarregar a primeira página
+    reloadKey: number;
     onrefresh: () => void;
     oneditpurchase?: (purchase: Purchase) => void;
     ondeletepurchase?: (message?: string) => void;
   }
 
-  let { purchases, stores, users, loading, onrefresh, oneditpurchase, ondeletepurchase }: Props = $props();
+  let { stores, users, reloadKey, onrefresh, oneditpurchase, ondeletepurchase }: Props = $props();
 
-  const purchaseList = $derived(purchases ?? []);
+  const PAGE_SIZE = 20;
+
   const storeList = $derived(stores ?? []);
   const userList = $derived(users ?? []);
 
@@ -40,10 +42,59 @@
   let selectedPurchase = $state<Purchase | null>(null);
   let loadingDetails = $state(false);
 
-  const filteredList = $derived.by(() => {
-    if (filterStatus === 'ALL') return purchaseList;
-    return purchaseList.filter(p => p.status === filterStatus);
+  // Páginas carregadas do servidor, já filtradas por status
+  let filteredList = $state<Purchase[]>([]);
+  let loading = $state(true);
+  let loadingMore = $state(false);
+  let hasMore = $state(false);
+  let loadError = $state('');
+
+  let controller: AbortController | null = null;
+  async function loadPage(reset: boolean) {
+    controller?.abort(); // descarta resposta de filtro anterior
+    const ctrl = (controller = new AbortController());
+    if (reset) loading = true;
+    else loadingMore = true;
+    loadError = '';
+    try {
+      const page = await api.getPurchases(
+        PAGE_SIZE,
+        reset ? 0 : filteredList.length,
+        filterStatus === 'ALL' ? '' : filterStatus,
+        ctrl.signal
+      );
+      if (ctrl.signal.aborted) return;
+      filteredList = reset ? page : [...filteredList, ...page];
+      hasMore = page.length === PAGE_SIZE;
+    } catch (err: any) {
+      if (ctrl.signal.aborted) return;
+      if (reset) filteredList = [];
+      loadError = err.message || 'Falha ao carregar compras.';
+    } finally {
+      if (controller === ctrl) {
+        loading = false;
+        loadingMore = false;
+      }
+    }
+  }
+
+  function loadMore() {
+    if (!loading && !loadingMore && hasMore) loadPage(false);
+  }
+
+  // Recarrega a primeira página ao montar, ao trocar o filtro ou quando o App pede
+  $effect(() => {
+    void [filterStatus, reloadKey];
+    untrack(() => loadPage(true));
   });
+
+  const liveStatus = $derived(
+    loading
+      ? 'Carregando compras…'
+      : loadingMore
+        ? 'Carregando mais compras…'
+        : `${filteredList.length} ${filteredList.length === 1 ? 'compra carregada' : 'compras carregadas'}${hasMore ? '' : ', fim da lista'}.`
+  );
 
   function getStoreName(storeId: string): string {
     const s = storeList.find(x => x.id === storeId);
@@ -249,7 +300,7 @@
         onclick={() => filterStatus = 'ALL'}
         class="px-3 py-1.5 rounded-md transition-all cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 {filterStatus === 'ALL' ? 'bg-[#182030] text-emerald-400 shadow-sm border border-[#26334d]' : 'text-slate-400 hover:text-slate-200'}"
       >
-        Todas (<span class="tabular-nums font-mono">{purchaseList.length}</span>)
+        Todas
       </button>
       <button
         onclick={() => filterStatus = 'CONFIRMED'}
@@ -266,20 +317,39 @@
     </div>
   </div>
 
+  {#if loadError}
+    <div role="alert" class="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-300 text-xs flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <AlertTriangle class="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span>{loadError}</span>
+      </div>
+      <button
+        type="button"
+        onclick={() => loadPage(filteredList.length === 0)}
+        class="underline font-medium hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400 rounded px-1"
+      >
+        Tentar novamente
+      </button>
+    </div>
+  {/if}
+
   <!-- Table Container -->
-  <div class="bg-[#0e131f] border border-[#1b2234] rounded-xl overflow-hidden shadow-xs">
+  <p class="sr-only" aria-live="polite">{liveStatus}</p>
+  <div id="purchase-results" class="bg-[#0e131f] border border-[#1b2234] rounded-xl overflow-hidden shadow-xs">
     {#if loading}
       <div class="p-8 space-y-4">
         <div class="h-6 bg-[#182030] rounded animate-pulse w-1/4"></div>
         <div class="h-10 bg-[#182030] rounded animate-pulse w-full"></div>
         <div class="h-10 bg-[#182030] rounded animate-pulse w-full"></div>
       </div>
+    {:else if filteredList.length === 0 && loadError}
+      <!-- erro inicial: o aviso acima já oferece "Tentar novamente" -->
     {:else if filteredList.length === 0}
       <div class="p-12 text-center text-slate-400">
         <ReceiptText class="w-10 h-10 text-slate-600 mx-auto mb-3" aria-hidden="true" />
         <p class="font-semibold text-slate-300">Nenhuma compra encontrada</p>
         <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-          {purchaseList.length === 0 ? 'Nenhuma compra foi registrada no sistema ainda. Clique em "Nova Compra" no topo para começar.' : 'Nenhuma compra corresponde ao filtro selecionado.'}
+          {filterStatus === 'ALL' ? 'Nenhuma compra foi registrada no sistema ainda. Clique em "Nova Compra" no topo para começar.' : 'Nenhuma compra corresponde ao filtro selecionado.'}
         </p>
       </div>
     {:else}
@@ -297,7 +367,7 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-[#182030]">
-            {#each filteredList as p}
+            {#each filteredList as p (p.id)}
               <tr class="hover:bg-[#131926] transition-colors">
                 <td class="px-5 py-3.5 font-medium text-slate-300 whitespace-nowrap font-mono tabular-nums">
                   {formatDate(p.purchased_at)}
@@ -396,6 +466,32 @@
       </div>
     {/if}
   </div>
+
+  <!-- Paginação: Carregar mais / fim da lista -->
+  {#if filteredList.length > 0 && !loading}
+    <div class="flex justify-center">
+      {#if hasMore}
+        <button
+          type="button"
+          onclick={loadMore}
+          aria-disabled={loadingMore}
+          aria-controls="purchase-results"
+          class="px-4 py-2 rounded-lg border border-[#1b2234] hover:border-emerald-500/40 bg-[#090d16] text-slate-300 hover:text-emerald-400 text-xs font-medium transition-colors cursor-pointer flex items-center gap-2 aria-disabled:opacity-60 aria-disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        >
+          {#if loadingMore}
+            <Loader2 class="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            <span>Carregando mais compras…</span>
+          {:else}
+            <span>Carregar mais compras</span>
+          {/if}
+        </button>
+      {:else}
+        <p class="text-[11px] text-slate-500">
+          Fim da lista · <span class="tabular-nums font-mono">{filteredList.length}</span> {filteredList.length === 1 ? 'compra' : 'compras'}
+        </p>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <!-- Purchase Detail Modal -->

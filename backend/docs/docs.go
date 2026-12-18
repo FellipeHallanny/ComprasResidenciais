@@ -23,6 +23,40 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/analytics/catalog-categories": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lista as categorias distintas dos produtos canônicos, para filtrar o catálogo paginado",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Categorias do catálogo",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/analytics/catalog-prices": {
             "get": {
                 "security": [
@@ -30,7 +64,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retorna todos os produtos canônicos com menor preço unitário registrado e estabelecimento correspondente",
+                "description": "Retorna os produtos canônicos com menor preço unitário registrado e estabelecimento correspondente. Sem parâmetros devolve a lista completa em ordem alfabética (comportamento original); com limit pagina, filtra e ordena no servidor.",
                 "produces": [
                     "application/json"
                 ],
@@ -38,6 +72,46 @@ const docTemplate = `{
                     "Analytics"
                 ],
                 "summary": "Catálogo de produtos com preços de referência",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Itens por página (sem valor: lista completa; máximo 100, acima disso usa 100; \u003c= 0 ou não numérico: 400)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Deslocamento para paginação (padrão: 0; negativo ou não numérico: 400)",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Busca sem acento em nome, categoria e loja mais barata",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Categoria exata (ver /analytics/catalog-categories)",
+                        "name": "category",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "alpha-asc",
+                            "alpha-desc",
+                            "date-desc",
+                            "date-asc",
+                            "price-asc",
+                            "purchases-desc"
+                        ],
+                        "type": "string",
+                        "description": "Ordenação (padrão: alpha-asc)",
+                        "name": "sort",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -46,6 +120,12 @@ const docTemplate = `{
                             "items": {
                                 "$ref": "#/definitions/domain.CatalogItemView"
                             }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
@@ -693,14 +773,24 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "Quantidade de registros (padrão: 20)",
+                        "description": "Quantidade de registros (padrão: 20; \u003c= 0 vira 20; máximo 200; não numérico: 400)",
                         "name": "limit",
                         "in": "query"
                     },
                     {
                         "type": "integer",
-                        "description": "Deslocamento para paginação (padrão: 0)",
+                        "description": "Deslocamento para paginação (padrão: 0; negativo vira 0; não numérico: 400)",
                         "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "DRAFT",
+                            "CONFIRMED"
+                        ],
+                        "type": "string",
+                        "description": "Filtra por status (padrão: todos)",
+                        "name": "status",
                         "in": "query"
                     }
                 ],
@@ -712,6 +802,12 @@ const docTemplate = `{
                             "items": {
                                 "$ref": "#/definitions/domain.Purchase"
                             }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
                     "500": {
@@ -1220,6 +1316,18 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Acesso negado",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Compra não encontrada",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
@@ -2387,6 +2495,10 @@ const docTemplate = `{
                 "canonical_product_id": {
                     "type": "string"
                 },
+                "canonical_product_name": {
+                    "description": "nome do produto canônico vinculado (somente leitura)",
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -2419,6 +2531,10 @@ const docTemplate = `{
                 "raw_description": {
                     "description": "ex: \"ARROZ TIPO 1 TJ 5KG\"",
                     "type": "string"
+                },
+                "skip_auto_match": {
+                    "description": "true quando o usuário desvincula manualmente para criar produto próprio",
+                    "type": "boolean"
                 },
                 "total_price": {
                     "description": "ex: 23.90",

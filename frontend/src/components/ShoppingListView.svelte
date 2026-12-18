@@ -21,8 +21,8 @@
   } from '@lucide/svelte';
   import type { User, CatalogItemView, SelectedShoppingItem, PantryItemView } from '../types';
   import { api } from '../lib/api';
+  import { untrack } from 'svelte';
   import { formatDateBR } from '../lib/date';
-  import { normalizeSearchText } from '../lib/text';
   import ShoppingListModal from './ShoppingListModal.svelte';
 
   interface Props {
@@ -31,13 +31,21 @@
 
   let { users }: Props = $props();
 
+  const PAGE_SIZE = 30;
+
+  // Páginas já carregadas (busca, categoria e ordenação são aplicadas no servidor)
   let catalog = $state<CatalogItemView[]>([]);
+  let categories = $state<string[]>([]);
   let pantryAlerts = $state<PantryItemView[]>([]);
   let loading = $state(true);
+  let loadingMore = $state(false);
+  let hasMore = $state(false);
   let errorMessage = $state('');
+  let pantryStatus = $state('');
 
   // Busca e Filtros
   let searchQuery = $state('');
+  let debouncedQuery = $state('');
   let selectedCategory = $state('all');
 
   // Modo de visualização: Grade (cards) ou Lista (tabela/linhas compactas)
@@ -53,108 +61,120 @@
   // Controle do modal de conferência / envio
   let isModalOpen = $state(false);
 
-  // Carrega catálogo com preços otimizados e alertas da despensa
-  async function loadCatalog() {
-    loading = true;
+  // Carrega uma página do catálogo; reset volta à primeira página (mudança de busca, categoria ou ordenação)
+  let controller: AbortController | null = null;
+  async function loadPage(reset: boolean) {
+    controller?.abort(); // descarta resposta antiga para não sobrescrever o filtro atual
+    const ctrl = (controller = new AbortController());
+    if (reset) loading = true;
+    else loadingMore = true;
     errorMessage = '';
     try {
-      const [catData, pantryData] = await Promise.all([
-        api.getCatalogWithPrices(),
-        api.getPantryItems().catch(() => [])
-      ]);
-      catalog = catData;
-      if (Array.isArray(pantryData)) {
-        pantryAlerts = pantryData.filter(
-          (it) => it.is_monitored && (it.status === 'OUT_OF_STOCK' || it.status === 'RUNNING_LOW')
-        );
-      }
+      const page = await api.getCatalogWithPrices(
+        {
+          limit: PAGE_SIZE,
+          offset: reset ? 0 : catalog.length,
+          q: debouncedQuery.trim(),
+          category: selectedCategory === 'all' ? '' : selectedCategory,
+          sort: sortBy
+        },
+        ctrl.signal
+      );
+      if (ctrl.signal.aborted) return;
+      catalog = reset ? page : [...catalog, ...page];
+      hasMore = page.length === PAGE_SIZE;
     } catch (err: any) {
+      if (ctrl.signal.aborted) return;
+      if (reset) catalog = []; // itens do filtro anterior não valem para o novo
       errorMessage = err.message || 'Falha ao carregar catálogo de produtos.';
     } finally {
-      loading = false;
+      if (controller === ctrl) {
+        loading = false;
+        loadingMore = false;
+      }
     }
+  }
+
+  function loadMore() {
+    if (!loading && !loadingMore && hasMore) loadPage(false);
+  }
+
+  // Tentar novamente mantém as páginas já carregadas
+  function retry() {
+    loadPage(catalog.length === 0);
+  }
+
+  // Monta o item a partir da despensa quando o produto não está nas páginas carregadas
+  function pantryToCatalogItem(it: PantryItemView): CatalogItemView {
+    return {
+      id: it.canonical_product_id,
+      name: it.product_name,
+      category: it.category,
+      base_unit: it.base_unit,
+      lowest_price_per_unit: it.lowest_price_per_unit,
+      cheapest_store_name: it.cheapest_store_name,
+      cheapest_package_info: it.cheapest_package_info,
+      last_purchased_at: it.last_purchased_at,
+      total_purchases: it.total_purchases
+    };
   }
 
   function selectAllPantryAlerts() {
+    const updated = { ...selectedMap };
+    let added = 0;
     for (const alert of pantryAlerts) {
-      const found = catalog.find((c) => c.id === alert.canonical_product_id);
-      if (found && !selectedMap[found.id]) {
-        selectedMap[found.id] = { product: found, desired_quantity: 1 };
+      const id = alert.canonical_product_id;
+      if (!updated[id]) {
+        updated[id] = { product: catalog.find((c) => c.id === id) ?? pantryToCatalogItem(alert), desired_quantity: 1 };
+        added++;
       }
     }
+    selectedMap = updated;
+    pantryStatus = added > 0
+      ? `${added} ${added === 1 ? 'item da despensa adicionado' : 'itens da despensa adicionados'} à lista.`
+      : 'Os itens da despensa já estão na lista.';
   }
 
-  // Carrega ao inicializar
+  // Alertas da despensa e categorias: carregados uma vez, independentes da página
   $effect(() => {
-    loadCatalog();
+    api.getPantryItems()
+      .then((data) => {
+        pantryAlerts = data.filter(
+          (it) => it.is_monitored && (it.status === 'OUT_OF_STOCK' || it.status === 'RUNNING_LOW')
+        );
+      })
+      .catch(() => {});
+    api.getCatalogCategories()
+      .then((data) => { categories = data; })
+      .catch(() => {});
   });
 
-  // Categorias únicas encontradas no catálogo
-  const categories = $derived.by(() => {
-    const set = new Set<string>();
-    for (const item of catalog) {
-      if (item.category && item.category.trim()) {
-        set.add(item.category.trim());
-      }
-    }
-    return Array.from(set).sort();
+  // Debounce da busca
+  $effect(() => {
+    const q = searchQuery;
+    const t = setTimeout(() => { debouncedQuery = q; }, 300);
+    return () => clearTimeout(t);
   });
 
-  // Retorna timestamp da data de compra ou criação do item
-  function getItemDate(item: CatalogItemView): number {
-    const d = item.last_purchased_at || item.cheapest_purchase_date || item.created_at;
-    return d ? new Date(d).getTime() : 0;
-  }
+  // Recarrega a primeira página quando busca, categoria ou ordenação mudam (e ao montar)
+  $effect(() => {
+    void [debouncedQuery, selectedCategory, sortBy];
+    untrack(() => loadPage(true));
+  });
+
+  // Anúncio para leitores de tela
+  const liveStatus = $derived(
+    loading
+      ? 'Carregando catálogo…'
+      : loadingMore
+        ? 'Carregando mais itens…'
+        : `${catalog.length} ${catalog.length === 1 ? 'item carregado' : 'itens carregados'}${hasMore ? '' : ', fim da lista'}.`
+  );
 
   // Formata data amigável em pt-BR
   function formatDate(dateStr?: string): string {
     return formatDateBR(dateStr, undefined, 'Sem registro');
   }
-
-  // Itens filtrados por busca, categoria e ordenados conforme seleção do usuário
-  const filteredCatalog = $derived.by(() => {
-    const q = normalizeSearchText(searchQuery.trim());
-    let list = catalog.filter((item) => {
-      // Filtro por texto (acento-insensível)
-      const matchQuery =
-        !q ||
-        normalizeSearchText(item.name).includes(q) ||
-        normalizeSearchText(item.category).includes(q) ||
-        normalizeSearchText(item.cheapest_store_name).includes(q);
-
-      // Filtro por categoria
-      const matchCat =
-        selectedCategory === 'all' ||
-        (item.category && item.category.trim() === selectedCategory);
-
-      return matchQuery && matchCat;
-    });
-
-    // Ordenação selecionada
-    return list.sort((a, b) => {
-      if (sortBy === 'alpha-asc') {
-        return a.name.localeCompare(b.name, 'pt-BR');
-      }
-      if (sortBy === 'alpha-desc') {
-        return b.name.localeCompare(a.name, 'pt-BR');
-      }
-      if (sortBy === 'date-desc') {
-        return getItemDate(b) - getItemDate(a);
-      }
-      if (sortBy === 'date-asc') {
-        return getItemDate(a) - getItemDate(b);
-      }
-      if (sortBy === 'price-asc') {
-        const pa = a.lowest_price_per_unit > 0 ? a.lowest_price_per_unit : Number.MAX_VALUE;
-        const pb = b.lowest_price_per_unit > 0 ? b.lowest_price_per_unit : Number.MAX_VALUE;
-        return pa - pb;
-      }
-      if (sortBy === 'purchases-desc') {
-        return (b.total_purchases || 0) - (a.total_purchases || 0);
-      }
-      return 0;
-    });
-  });
 
   // Lista de itens atualmente selecionados
   const selectedItemsList = $derived(Object.values(selectedMap));
@@ -226,7 +246,7 @@
   // Selecionar todos os filtrados
   function selectAllFiltered() {
     const updated = { ...selectedMap };
-    for (const item of filteredCatalog) {
+    for (const item of catalog) {
       if (!updated[item.id]) {
         updated[item.id] = { product: item, desired_quantity: 1 };
       }
@@ -302,6 +322,7 @@
       </button>
     </div>
   {/if}
+  <p class="sr-only" aria-live="polite">{pantryStatus}</p>
 
   <!-- Messages -->
   {#if errorMessage}
@@ -312,7 +333,7 @@
       </div>
       <button
         type="button"
-        onclick={loadCatalog}
+        onclick={retry}
         class="underline font-medium hover:text-white cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400 rounded px-1"
       >
         Tentar novamente
@@ -389,9 +410,9 @@
           <button
             type="button"
             onclick={selectAllFiltered}
-            disabled={filteredCatalog.length === 0}
+            disabled={catalog.length === 0}
             class="px-2.5 py-1.5 rounded-lg border border-[#1b2234] hover:border-[#27324b] bg-[#090d16] text-slate-300 hover:text-white text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400"
-            title="Marcar todos os itens visíveis"
+            title="Marcar todos os itens carregados"
           >
             <CheckSquare class="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
             <span class="hidden sm:inline">Marcar Todos</span>
@@ -423,7 +444,7 @@
           onclick={() => { selectedCategory = 'all'; }}
           class="px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 {selectedCategory === 'all' ? 'bg-emerald-500 text-slate-950 font-semibold' : 'bg-[#090d16] text-slate-400 hover:text-white border border-[#1b2234]'}"
         >
-          Todas (<span class="tabular-nums font-mono">{catalog.length}</span>)
+          Todas
         </button>
         {#each categories as cat}
           <button
@@ -439,12 +460,15 @@
   </div>
 
   <!-- Catalog Items Section -->
-  {#if loading}
-    <div class="p-16 text-center text-slate-400 text-xs sm:text-sm flex flex-col items-center justify-center gap-3" aria-live="polite">
+  <p class="sr-only" aria-live="polite">{liveStatus}</p>
+  {#if loading && catalog.length === 0}
+    <div class="p-16 text-center text-slate-400 text-xs sm:text-sm flex flex-col items-center justify-center gap-3">
       <div class="w-6 h-6 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
       <span>Carregando itens cadastrados e histórico de preços…</span>
     </div>
-  {:else if filteredCatalog.length === 0}
+  {:else if catalog.length === 0 && errorMessage}
+    <!-- erro inicial: o aviso acima já oferece "Tentar novamente" -->
+  {:else if catalog.length === 0}
     <div class="bg-[#0e131f] border border-[#1b2234] rounded-xl p-12 text-center text-slate-400 space-y-3">
       <ShoppingCart class="w-8 h-8 text-slate-600 mx-auto" aria-hidden="true" />
       <h3 class="text-sm font-semibold text-white">Nenhum produto encontrado</h3>
@@ -460,8 +484,8 @@
     <!-- ============================================== -->
     <!-- VISUALIZAÇÃO 1: GRADE DE CARDS                 -->
     <!-- ============================================== -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      {#each filteredCatalog as item}
+    <div id="catalog-results" aria-busy={loading} class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 transition-opacity {loading ? 'opacity-60' : ''}">
+      {#each catalog as item (item.id)}
         {@const isSelected = !!selectedMap[item.id]}
         {@const selectedItem = selectedMap[item.id]}
         {@const itemDateStr = item.last_purchased_at || item.cheapest_purchase_date || item.created_at}
@@ -598,7 +622,7 @@
     <!-- ============================================== -->
     <!-- VISUALIZAÇÃO 2: LISTA COMPACTA / TABELA        -->
     <!-- ============================================== -->
-    <div class="bg-[#0e131f] border border-[#1b2234] rounded-xl overflow-hidden shadow-xs">
+    <div id="catalog-results" aria-busy={loading} class="bg-[#0e131f] border border-[#1b2234] rounded-xl overflow-hidden shadow-xs transition-opacity {loading ? 'opacity-60' : ''}">
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse text-xs">
           <thead>
@@ -659,7 +683,7 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-[#182030]">
-            {#each filteredCatalog as item}
+            {#each catalog as item (item.id)}
               {@const isSelected = !!selectedMap[item.id]}
               {@const selectedItem = selectedMap[item.id]}
               {@const itemDateStr = item.last_purchased_at || item.cheapest_purchase_date || item.created_at}
@@ -797,6 +821,32 @@
           </tbody>
         </table>
       </div>
+    </div>
+  {/if}
+
+  <!-- Paginação: Carregar mais / fim da lista -->
+  {#if catalog.length > 0 && !loading}
+    <div class="flex justify-center pt-1">
+      {#if hasMore}
+        <button
+          type="button"
+          onclick={loadMore}
+          aria-disabled={loadingMore}
+          aria-controls="catalog-results"
+          class="px-4 py-2 rounded-lg border border-[#1b2234] hover:border-emerald-500/40 bg-[#090d16] text-slate-300 hover:text-emerald-400 text-xs font-medium transition-colors cursor-pointer flex items-center gap-2 aria-disabled:opacity-60 aria-disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+        >
+          {#if loadingMore}
+            <span class="w-3.5 h-3.5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" aria-hidden="true"></span>
+            <span>Carregando mais itens…</span>
+          {:else}
+            <span>Carregar mais itens</span>
+          {/if}
+        </button>
+      {:else}
+        <p class="text-[11px] text-slate-500">
+          Fim da lista · <span class="tabular-nums font-mono">{catalog.length}</span> {catalog.length === 1 ? 'item' : 'itens'}
+        </p>
+      {/if}
     </div>
   {/if}
 

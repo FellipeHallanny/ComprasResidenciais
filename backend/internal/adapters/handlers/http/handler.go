@@ -188,6 +188,7 @@ func (h *HTTPHandler) RegisterRoutes(r *gin.Engine) {
 			// Analytics, Catálogo & Preços
 			protected.GET("/analytics/search-products", h.searchProducts)
 			protected.GET("/analytics/catalog-prices", h.getCatalogWithPrices)
+			protected.GET("/analytics/catalog-categories", h.getCatalogCategories)
 			protected.GET("/analytics/price-comparison/:productId", h.getPriceComparison)
 			protected.GET("/analytics/price-oscillation/:productId", h.getMonthlyOscillation)
 			protected.GET("/analytics/summary", h.getGlobalSummary)
@@ -1154,19 +1155,21 @@ func (h *HTTPHandler) getPurchase(c *gin.Context) {
 // @Tags         Purchases
 // @Security     BearerAuth
 // @Produce      json
-// @Param        limit   query     int              false  "Quantidade de registros (padrão: 20)"
-// @Param        offset  query     int              false  "Deslocamento para paginação (padrão: 0)"
+// @Param        limit   query     int              false  "Quantidade de registros (padrão: 20; <= 0 vira 20; máximo 200; não numérico: 400)"
+// @Param        offset  query     int              false  "Deslocamento para paginação (padrão: 0; negativo vira 0; não numérico: 400)"
+// @Param        status  query     string           false  "Filtra por status (padrão: todos)"  Enums(DRAFT, CONFIRMED)
 // @Success      200     {array}   domain.Purchase
+// @Failure      400     {object}  ErrorResponse
 // @Failure      500     {object}  ErrorResponse
 // @Router       /purchases [get]
 func (h *HTTPHandler) listPurchases(c *gin.Context) {
-	limitStr := c.DefaultQuery("limit", "20")
-	offsetStr := c.DefaultQuery("offset", "0")
+	limit, offset, status, err := domain.ParsePurchaseListQuery(c.Query("limit"), c.Query("offset"), c.Query("status"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
-	limit, _ := strconv.Atoi(limitStr)
-	offset, _ := strconv.Atoi(offsetStr)
-
-	list, err := h.purchaseService.ListPurchases(c.Request.Context(), limit, offset)
+	list, err := h.purchaseService.ListPurchases(c.Request.Context(), limit, offset, status)
 	if err != nil {
 		observability.ErrorsTotal.WithLabelValues("database").Inc()
 		slog.ErrorContext(c.Request.Context(), "Falha ao listar histórico de compras", slog.Any("error", err))
@@ -1199,15 +1202,26 @@ func (h *HTTPHandler) searchProducts(c *gin.Context) {
 }
 
 // @Summary      Catálogo de produtos com preços de referência
-// @Description  Retorna todos os produtos canônicos com menor preço unitário registrado e estabelecimento correspondente
+// @Description  Retorna os produtos canônicos com menor preço unitário registrado e estabelecimento correspondente. Sem parâmetros devolve a lista completa em ordem alfabética (comportamento original); com limit pagina, filtra e ordena no servidor.
 // @Tags         Analytics
 // @Security     BearerAuth
 // @Produce      json
+// @Param        limit     query     int     false  "Itens por página (sem valor: lista completa; máximo 100, acima disso usa 100; <= 0 ou não numérico: 400)"
+// @Param        offset    query     int     false  "Deslocamento para paginação (padrão: 0; negativo ou não numérico: 400)"
+// @Param        q         query     string  false  "Busca sem acento em nome, categoria e loja mais barata"
+// @Param        category  query     string  false  "Categoria exata (ver /analytics/catalog-categories)"
+// @Param        sort      query     string  false  "Ordenação (padrão: alpha-asc)"  Enums(alpha-asc, alpha-desc, date-desc, date-asc, price-asc, purchases-desc)
 // @Success      200  {array}   domain.CatalogItemView
+// @Failure      400  {object}  ErrorResponse
 // @Failure      500  {object}  ErrorResponse
 // @Router       /analytics/catalog-prices [get]
 func (h *HTTPHandler) getCatalogWithPrices(c *gin.Context) {
-	catalog, err := h.analyticsService.GetCatalogWithPrices(c.Request.Context())
+	q, err := domain.ParseCatalogQuery(c.Query("limit"), c.Query("offset"), c.Query("q"), c.Query("category"), c.Query("sort"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	catalog, err := h.analyticsService.GetCatalogWithPrices(c.Request.Context(), q)
 	if err != nil {
 		observability.ErrorsTotal.WithLabelValues("database").Inc()
 		slog.ErrorContext(c.Request.Context(), "Falha ao consultar catálogo com preços", slog.Any("error", err))
@@ -1215,6 +1229,25 @@ func (h *HTTPHandler) getCatalogWithPrices(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, catalog)
+}
+
+// @Summary      Categorias do catálogo
+// @Description  Lista as categorias distintas dos produtos canônicos, para filtrar o catálogo paginado
+// @Tags         Analytics
+// @Security     BearerAuth
+// @Produce      json
+// @Success      200  {array}   string
+// @Failure      500  {object}  ErrorResponse
+// @Router       /analytics/catalog-categories [get]
+func (h *HTTPHandler) getCatalogCategories(c *gin.Context) {
+	categories, err := h.analyticsService.GetCatalogCategories(c.Request.Context())
+	if err != nil {
+		observability.ErrorsTotal.WithLabelValues("database").Inc()
+		slog.ErrorContext(c.Request.Context(), "Falha ao consultar categorias do catálogo", slog.Any("error", err))
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Falha ao consultar categorias do catálogo"})
+		return
+	}
+	c.JSON(http.StatusOK, categories)
 }
 
 // @Summary      Comparativo de preços de produto
