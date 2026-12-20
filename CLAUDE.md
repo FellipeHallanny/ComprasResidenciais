@@ -33,3 +33,17 @@ Household purchase tracker: NFC-e receipts, pantry, price analytics, shared-expe
 - Svelte code uses Svelte 5 runes (`$state`, `$derived`, `$props`), not Svelte 4 stores/slots; see `skill-svelte5.md`.
 - Production pending items are tracked in `docs/pendencias-producao.md`.
 - Files use CRLF; `gofmt -l` flags them only for that, git normalizes it. Python is not installed on this machine.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues (`gh` CLI); external PRs are not a triage surface. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
