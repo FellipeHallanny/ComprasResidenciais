@@ -160,6 +160,16 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		`CREATE INDEX IF NOT EXISTS idx_settlement_transfers_from_user ON settlement_transfers (from_user_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_settlement_transfers_to_user ON settlement_transfers (to_user_id);`,
 		`CREATE INDEX IF NOT EXISTS idx_settlement_transfers_transferred_at ON settlement_transfers (transferred_at DESC);`,
+		`CREATE TABLE IF NOT EXISTS households (
+		    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+		    name VARCHAR(255) NOT NULL,
+		    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+		);`,
+		`INSERT INTO households (id, name) VALUES ('` + domain.LegacyHouseholdID.String() + `', 'Casa') ON CONFLICT (id) DO NOTHING;`,
+		// O DEFAULT preenche os moradores atuais e cobre inserções que ainda não informam a casa (sai no PR 2).
+		`ALTER TABLE household_users ADD COLUMN IF NOT EXISTS household_id UUID NOT NULL DEFAULT '` + domain.LegacyHouseholdID.String() + `' REFERENCES households(id);`,
+		// DEFAULT em vez de UPDATE: um UPDATE a cada subida verificaria quem ainda não verificou (sai no PR 5).
+		`ALTER TABLE household_users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMP WITH TIME ZONE DEFAULT now();`,
 	}
 
 	for _, m := range migrations {
@@ -211,7 +221,7 @@ func scanUserRow(row pgx.Row) (*domain.User, error) {
 	err := row.Scan(
 		&u.ID, &u.Name, &u.Email, &u.Phone, &u.PasswordHash, &u.Role, &u.IsBlocked,
 		&tgChatID, &tgUsername, &u.PixKey, &u.PixKeyType, &u.PixCity, &u.SplitWeight,
-		&u.CreatedAt, &u.UpdatedAt,
+		&u.CreatedAt, &u.UpdatedAt, &u.HouseholdID,
 	)
 	if err != nil {
 		return nil, err
@@ -244,17 +254,17 @@ func (r *userRepo) Create(ctx context.Context, u *domain.User) error {
 }
 
 func (r *userRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
-	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at FROM household_users WHERE id = $1`
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at, household_id FROM household_users WHERE id = $1`
 	return scanUserRow(r.pool.QueryRow(ctx, query, id))
 }
 
 func (r *userRepo) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
-	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at FROM household_users WHERE LOWER(email) = LOWER($1)`
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at, household_id FROM household_users WHERE LOWER(email) = LOWER($1)`
 	return scanUserRow(r.pool.QueryRow(ctx, query, email))
 }
 
 func (r *userRepo) FindByTelegramChatID(ctx context.Context, chatID int64) (*domain.User, error) {
-	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at FROM household_users WHERE telegram_chat_id = $1`
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at, household_id FROM household_users WHERE telegram_chat_id = $1`
 	u, err := scanUserRow(r.pool.QueryRow(ctx, query, chatID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -320,7 +330,7 @@ func (r *userRepo) ValidateTelegramLinkToken(ctx context.Context, token string) 
 }
 
 func (r *userRepo) ListAll(ctx context.Context) ([]domain.User, error) {
-	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at FROM household_users ORDER BY name ASC`
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at, household_id FROM household_users ORDER BY name ASC`
 	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
 		return nil, err
@@ -335,7 +345,7 @@ func (r *userRepo) ListAll(ctx context.Context) ([]domain.User, error) {
 		if err := rows.Scan(
 			&u.ID, &u.Name, &u.Email, &u.Phone, &u.PasswordHash, &u.Role, &u.IsBlocked,
 			&tgChatID, &tgUsername, &u.PixKey, &u.PixKeyType, &u.PixCity, &u.SplitWeight,
-			&u.CreatedAt, &u.UpdatedAt,
+			&u.CreatedAt, &u.UpdatedAt, &u.HouseholdID,
 		); err != nil {
 			return nil, err
 		}

@@ -29,7 +29,7 @@ func (r *settlementRepo) GetCumulativeData(ctx context.Context) ([]domain.User, 
 		SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''),
 		       COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''),
 		       COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'),
-		       COALESCE(split_weight, 1.00), created_at, updated_at
+		       COALESCE(split_weight, 1.00), created_at, updated_at, household_id
 		FROM household_users
 		ORDER BY name ASC
 	`
@@ -47,7 +47,7 @@ func (r *settlementRepo) GetCumulativeData(ctx context.Context) ([]domain.User, 
 		if err := rows.Scan(
 			&u.ID, &u.Name, &u.Email, &u.Phone, &u.PasswordHash, &u.Role, &u.IsBlocked,
 			&tgChatID, &tgUsername, &u.PixKey, &u.PixKeyType, &u.PixCity, &u.SplitWeight,
-			&u.CreatedAt, &u.UpdatedAt,
+			&u.CreatedAt, &u.UpdatedAt, &u.HouseholdID,
 		); err != nil {
 			return nil, nil, nil, err
 		}
