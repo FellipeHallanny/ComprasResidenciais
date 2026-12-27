@@ -132,8 +132,7 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		    last_alerted_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
 		    manual_override_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
 		    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-		    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-		    CONSTRAINT uq_pantry_canonical_product UNIQUE (canonical_product_id)
+		    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_pantry_status ON pantry_items (status);`,
 		`CREATE INDEX IF NOT EXISTS idx_pantry_predicted_depletion ON pantry_items (predicted_depletion_at) WHERE is_monitored = true;`,
@@ -175,12 +174,14 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 	for _, table := range []string{"stores", "purchases", "pantry_items", "settlement_transfers"} {
 		migrations = append(migrations, `ALTER TABLE `+table+` ADD COLUMN IF NOT EXISTS household_id UUID NOT NULL DEFAULT '`+domain.LegacyHouseholdID.String()+`' REFERENCES households(id);`)
 	}
-	// Sem índice por casa na despensa aqui: ele vem com a unicidade (casa, produto), na issue #30.
+	// A despensa é única por casa e produto; o índice também serve de índice por casa.
 	migrations = append(migrations,
 		`ALTER TABLE stores ADD COLUMN IF NOT EXISTS city VARCHAR(100), ADD COLUMN IF NOT EXISTS uf VARCHAR(2);`,
 		`CREATE INDEX IF NOT EXISTS stores_household_name_idx ON stores (household_id, LOWER(name));`,
 		`CREATE INDEX IF NOT EXISTS purchases_household_purchased_at_idx ON purchases (household_id, purchased_at DESC);`,
 		`CREATE INDEX IF NOT EXISTS settlement_transfers_household_transferred_at_idx ON settlement_transfers (household_id, transferred_at DESC);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS pantry_items_household_product_idx ON pantry_items (household_id, canonical_product_id);`,
+		`ALTER TABLE pantry_items DROP CONSTRAINT IF EXISTS uq_pantry_canonical_product;`,
 	)
 
 	for _, m := range migrations {

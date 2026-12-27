@@ -39,7 +39,7 @@ func (r *pantryRepo) UpsertPantryItem(ctx context.Context, item *domain.PantryIt
 			predicted_depletion_at, alert_threshold_days, last_alerted_at, manual_override_at,
 			created_at, updated_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-		ON CONFLICT (canonical_product_id) DO UPDATE SET
+		ON CONFLICT (household_id, canonical_product_id) DO UPDATE SET
 			is_monitored = EXCLUDED.is_monitored,
 			status = EXCLUDED.status,
 			avg_cycle_days = EXCLUDED.avg_cycle_days,
@@ -289,7 +289,7 @@ func (r *pantryRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status doma
 			) VALUES (
 				gen_random_uuid(), $1, $2, true, $3, $3, $3
 			)
-			ON CONFLICT (canonical_product_id) DO UPDATE SET
+			ON CONFLICT (household_id, canonical_product_id) DO UPDATE SET
 				status = EXCLUDED.status,
 				manual_override_at = EXCLUDED.manual_override_at,
 				updated_at = EXCLUDED.updated_at;
@@ -319,7 +319,7 @@ func (r *pantryRepo) ToggleMonitored(ctx context.Context, id uuid.UUID, isMonito
 			) VALUES (
 				gen_random_uuid(), $1, $2, 'IN_STOCK', $3, $3
 			)
-			ON CONFLICT (canonical_product_id) DO UPDATE SET
+			ON CONFLICT (household_id, canonical_product_id) DO UPDATE SET
 				is_monitored = EXCLUDED.is_monitored,
 				updated_at = EXCLUDED.updated_at;
 		`
