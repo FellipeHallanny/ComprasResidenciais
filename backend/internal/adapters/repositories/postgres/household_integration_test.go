@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -150,5 +151,146 @@ func TestIntegration_EmptyDatabaseGetsLegacyHousehold(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("casas legadas: %d", n)
+	}
+}
+
+func TestIntegration_OwnedDataBelongsToLegacyHousehold(t *testing.T) {
+	pool := newEmptyDatabasePool(t)
+	ctx := context.Background()
+	migrate := func() {
+		t.Helper()
+		if err := RunAutoMigrations(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tables := []string{"stores", "purchases", "pantry_items", "settlement_transfers"}
+
+	// Volta ao esquema anterior à Casa para gravar dados "antigos" pelos repositórios atuais.
+	migrate()
+	for _, table := range tables {
+		exec("ALTER TABLE " + table + " DROP COLUMN IF EXISTS household_id")
+	}
+	exec("ALTER TABLE stores DROP COLUMN IF EXISTS city, DROP COLUMN IF EXISTS uf")
+
+	users := NewUserRepository(pool)
+	stores := NewStoreRepository(pool)
+	purchases := NewPurchaseRepository(pool)
+	pantry := NewPantryRepository(pool)
+	settlement := NewSettlementRepository(pool)
+
+	now := time.Now().Truncate(time.Second)
+	payer := &domain.User{ID: uuid.New(), Name: "Ana", Email: "ana@teste.local", CreatedAt: now, UpdatedAt: now}
+	other := &domain.User{ID: uuid.New(), Name: "Bia", Email: "bia@teste.local", CreatedAt: now, UpdatedAt: now}
+	for _, u := range []*domain.User{payer, other} {
+		if err := users.Create(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Um registro de cada tipo com dono, tudo pelos repositórios atuais.
+	record := func(label string) {
+		t.Helper()
+		store, err := stores.FindOrCreateByName(ctx, "Mercado "+label, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := purchases.CreatePurchase(ctx, &domain.Purchase{
+			ID: uuid.New(), UserID: payer.ID, StoreID: store.ID, PurchasedAt: now, CreatedAt: now, UpdatedAt: now,
+			Status: domain.PurchaseStatusConfirmed, Origin: domain.PurchaseOriginManual, IsShared: true, TotalAmount: 40,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		product := &domain.CanonicalProduct{ID: uuid.New(), Name: "Arroz " + label, Category: "Geral", BaseUnit: "kg",
+			Embedding: makeUnitVector768(0, 1, 1, 0), CreatedAt: now, UpdatedAt: now}
+		if err := NewCanonicalProductRepository(pool).Create(ctx, product); err != nil {
+			t.Fatal(err)
+		}
+		if err := pantry.UpsertPantryItem(ctx, &domain.PantryItem{CanonicalProductID: product.ID, IsMonitored: true, Status: "IN_STOCK", AlertThresholdDays: 3}); err != nil {
+			t.Fatal(err)
+		}
+		if err := settlement.CreateTransfer(ctx, &domain.SettlementTransfer{
+			ID: uuid.New(), FromUserID: other.ID, ToUserID: payer.ID, Amount: 10, TransferredAt: now, PaymentMethod: "PIX", CreatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string {
+		t.Helper()
+		residents, spending, transfers, err := settlement.GetCumulativeData(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := purchases.ListPurchases(ctx, 100, 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, err := pantry.ListAllViews(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shops, err := stores.ListAll(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal([]any{residents, spending, transfers, list, items, shops})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	allInLegacyHousehold := func(rows int) {
+		t.Helper()
+		for _, table := range tables {
+			var total, legacy int
+			if err := pool.QueryRow(ctx, "SELECT COUNT(*), COUNT(*) FILTER (WHERE household_id = $1) FROM "+table, domain.LegacyHouseholdID).Scan(&total, &legacy); err != nil {
+				t.Fatal(err)
+			}
+			if total != rows || legacy != rows {
+				t.Fatalf("%s: %d linhas, %d na casa legada, esperado %d", table, total, legacy, rows)
+			}
+		}
+	}
+
+	record("antigo")
+	before := read()
+	migrate()
+	allInLegacyHousehold(1)
+	if after := read(); after != before {
+		t.Fatalf("migração mudou o que é devolvido:\n%s\n%s", before, after)
+	}
+
+	record("novo")
+	allInLegacyHousehold(2)
+
+	for _, table := range tables {
+		for _, household := range []any{nil, uuid.New()} {
+			if _, err := pool.Exec(ctx, "UPDATE "+table+" SET household_id = $1", household); err == nil {
+				t.Fatalf("%s aceitou a casa %v", table, household)
+			}
+		}
+	}
+	exec("UPDATE stores SET city = NULL, uf = NULL")
+
+	snapshot := func() string {
+		t.Helper()
+		var rows string
+		if err := pool.QueryRow(ctx, `SELECT concat_ws('|',
+			(SELECT string_agg(s::text, ';' ORDER BY id) FROM stores s),
+			(SELECT string_agg(p::text, ';' ORDER BY id) FROM purchases p),
+			(SELECT string_agg(i::text, ';' ORDER BY id) FROM pantry_items i),
+			(SELECT string_agg(st::text, ';' ORDER BY id) FROM settlement_transfers st))`).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	first := snapshot()
+	migrate()
+	if second := snapshot(); second != first {
+		t.Fatalf("segunda execução alterou os dados:\n%s\n%s", first, second)
 	}
 }
