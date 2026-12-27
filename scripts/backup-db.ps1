@@ -1,8 +1,9 @@
 ﻿# Backup do schema public do Supabase com pg_dump (formato custom), rodando no Docker.
 # Uso: .\scripts\backup-db.ps1 [-OutDir C:\caminho]
 # Restaurar: pg_restore --no-owner --no-privileges -d <URL_DESTINO> <arquivo.dump>
-#   (o destino precisa da extensão vector habilitada antes; fora do Supabase, erros de
-#   role "authenticated" nas políticas RLS são esperados e os dados restauram normalmente)
+#   (antes, no destino: CREATE SCHEMA extensions; CREATE EXTENSION vector SCHEMA extensions;
+#    ALTER DATABASE <banco> SET search_path = public, extensions; sem isso canonical_products não volta. Erros de
+#    role "authenticated" e schema "auth" nas políticas RLS são esperados fora do Supabase)
 param(
     [string]$OutDir = (Join-Path $HOME 'Backups\pechincha')
 )
