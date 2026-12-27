@@ -124,6 +124,9 @@ func (s *authService) SetupInitialAdmin(ctx context.Context, name, email, passwo
 	var user *domain.User
 	// Verifica se este morador já existe (ex: cadastrado antes da ativação do módulo de segurança)
 	existing, err := s.userRepo.GetByEmail(ctx, cleanEmail)
+	if err == nil && existing != nil && existing.HouseholdID != domain.LegacyHouseholdID {
+		return nil, errors.New("e-mail já cadastrado")
+	}
 	if err == nil && existing != nil {
 		existing.Name = cleanName
 		existing.PasswordHash = string(hash)

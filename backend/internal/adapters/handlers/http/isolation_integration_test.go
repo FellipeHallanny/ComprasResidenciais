@@ -228,3 +228,19 @@ func TestIsolation_LastAdminCountsOnlyTheHousehold(t *testing.T) {
 		t.Fatalf("com outro admin, rebaixar devia funcionar: %d %s", code, body)
 	}
 }
+
+// Mesmo com a casa legada sem admin, o setup sem login não toma a conta de um morador de outra casa.
+func TestIsolation_SetupAdminDoesNotTakeOverOtherHousehold(t *testing.T) {
+	f := newTwoHouseholds(t)
+	if _, err := f.pool.Exec(context.Background(), `UPDATE household_users SET role = 'MEMBER' WHERE id = $1`, f.a.admin.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body := f.call(f.a, http.MethodPost, "/auth/setup-admin", map[string]any{"name": "Intruso", "email": f.b.member.Email, "password": "tomada123"})
+	if code != http.StatusBadRequest {
+		t.Fatalf("esperado 400, obtido %d: %s", code, body)
+	}
+	if got := f.residents(f.b)[f.b.member.ID]; got.Name != f.b.member.Name || got.Role != domain.UserRoleMember {
+		t.Fatalf("morador da casa B foi alterado: %+v", got)
+	}
+}
