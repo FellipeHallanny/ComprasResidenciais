@@ -171,6 +171,17 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 		// DEFAULT em vez de UPDATE: um UPDATE a cada subida verificaria quem ainda não verificou (sai no PR 5).
 		`ALTER TABLE household_users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMP WITH TIME ZONE DEFAULT now();`,
 	}
+	// Mesmo DEFAULT temporário dos moradores (sai no PR 2). Itens de compra herdam a casa pela compra.
+	for _, table := range []string{"stores", "purchases", "pantry_items", "settlement_transfers"} {
+		migrations = append(migrations, `ALTER TABLE `+table+` ADD COLUMN IF NOT EXISTS household_id UUID NOT NULL DEFAULT '`+domain.LegacyHouseholdID.String()+`' REFERENCES households(id);`)
+	}
+	// Sem índice por casa na despensa aqui: ele vem com a unicidade (casa, produto), na issue #30.
+	migrations = append(migrations,
+		`ALTER TABLE stores ADD COLUMN IF NOT EXISTS city VARCHAR(100), ADD COLUMN IF NOT EXISTS uf VARCHAR(2);`,
+		`CREATE INDEX IF NOT EXISTS stores_household_name_idx ON stores (household_id, LOWER(name));`,
+		`CREATE INDEX IF NOT EXISTS purchases_household_purchased_at_idx ON purchases (household_id, purchased_at DESC);`,
+		`CREATE INDEX IF NOT EXISTS settlement_transfers_household_transferred_at_idx ON settlement_transfers (household_id, transferred_at DESC);`,
+	)
 
 	for _, m := range migrations {
 		if _, err := pool.Exec(ctx, m); err != nil {
