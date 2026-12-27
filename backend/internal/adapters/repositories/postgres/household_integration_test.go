@@ -74,13 +74,13 @@ func TestIntegration_ResidentsBelongToLegacyHousehold(t *testing.T) {
 
 	users := NewUserRepository(pool)
 	now := time.Now()
-	created := &domain.User{ID: uuid.New(), Name: "Novo", Email: "novo@teste.local", CreatedAt: now, UpdatedAt: now}
+	created := &domain.User{ID: uuid.New(), HouseholdID: domain.LegacyHouseholdID, Name: "Novo", Email: "novo@teste.local", CreatedAt: now, UpdatedAt: now}
 	if err := users.Create(ctx, created); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, id := range []uuid.UUID{oldID, created.ID} {
-		u, err := users.GetByID(ctx, id)
+		u, err := users.FindByID(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +88,7 @@ func TestIntegration_ResidentsBelongToLegacyHousehold(t *testing.T) {
 			t.Fatalf("morador %s fora da casa legada: %s", u.Name, u.HouseholdID)
 		}
 	}
-	all, err := users.ListAll(ctx)
+	all, err := users.ListAll(ctx, domain.LegacyHouseholdID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,8 +185,8 @@ func TestIntegration_OwnedDataBelongsToLegacyHousehold(t *testing.T) {
 	settlement := NewSettlementRepository(pool)
 
 	now := time.Now().Truncate(time.Second)
-	payer := &domain.User{ID: uuid.New(), Name: "Ana", Email: "ana@teste.local", CreatedAt: now, UpdatedAt: now}
-	other := &domain.User{ID: uuid.New(), Name: "Bia", Email: "bia@teste.local", CreatedAt: now, UpdatedAt: now}
+	payer := &domain.User{ID: uuid.New(), HouseholdID: domain.LegacyHouseholdID, Name: "Ana", Email: "ana@teste.local", CreatedAt: now, UpdatedAt: now}
+	other := &domain.User{ID: uuid.New(), HouseholdID: domain.LegacyHouseholdID, Name: "Bia", Email: "bia@teste.local", CreatedAt: now, UpdatedAt: now}
 	for _, u := range []*domain.User{payer, other} {
 		if err := users.Create(ctx, u); err != nil {
 			t.Fatal(err)

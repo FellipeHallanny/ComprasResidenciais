@@ -90,7 +90,7 @@ type mockUserRepo struct {
 	user *domain.User
 }
 
-func (m *mockUserRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+func (m *mockUserRepo) FindByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	if m.user != nil && m.user.ID == id {
 		return m.user, nil
 	}

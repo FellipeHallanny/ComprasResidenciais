@@ -198,7 +198,7 @@ func (s *MCPServer) registerTools() {
 			mcp.WithDescription("Lista os moradores cadastrados na residência para seleção de comprador."),
 		),
 		func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			users, err := s.userService.ListUsers(ctx)
+			users, err := s.userService.ListUsers(ctx, domain.LegacyHouseholdID)
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("error: %v", err)), nil
 			}
@@ -225,7 +225,7 @@ func (s *MCPServer) registerTools() {
 				return mcp.NewToolResultError("invalid user_id format"), nil
 			}
 
-			result, err := s.userService.DeleteUser(ctx, userID)
+			result, err := s.userService.DeleteUser(ctx, domain.LegacyHouseholdID, userID)
 			if err != nil {
 				return mcp.NewToolResultError(fmt.Sprintf("error: %v", err)), nil
 			}

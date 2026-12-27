@@ -324,7 +324,7 @@ func (h *HTTPHandler) getMe(c *gin.Context) {
 // @Failure      500  {object}  ErrorResponse
 // @Router       /users [get]
 func (h *HTTPHandler) listUsers(c *gin.Context) {
-	users, err := h.userService.ListUsers(c.Request.Context())
+	users, err := h.userService.ListUsers(c.Request.Context(), GetCurrentUser(c).HouseholdID)
 	if err != nil {
 		observability.ErrorsTotal.WithLabelValues("database").Inc()
 		slog.ErrorContext(c.Request.Context(), "Falha ao listar moradores", slog.Any("error", err))
@@ -361,7 +361,7 @@ func (h *HTTPHandler) createUser(c *gin.Context) {
 		req.Role = domain.UserRoleMember
 	}
 
-	user, err := h.userService.CreateUser(c.Request.Context(), req.Name, req.Email, req.Phone, req.Password, req.Role)
+	user, err := h.userService.CreateUser(c.Request.Context(), caller.HouseholdID, req.Name, req.Email, req.Phone, req.Password, req.Role)
 	if err != nil {
 		observability.ErrorsTotal.WithLabelValues("database").Inc()
 		slog.ErrorContext(c.Request.Context(), "Falha ao cadastrar morador", slog.Any("error", err))
@@ -383,6 +383,7 @@ func (h *HTTPHandler) createUser(c *gin.Context) {
 // @Failure      400      {object}  ErrorResponse
 // @Failure      403      {object}  ErrorResponse  "Apenas administradores podem alterar permissões ou bloquear"
 // @Failure      404      {object}  ErrorResponse  "Usuário não encontrado"
+// @Failure      409      {object}  ErrorResponse  "Último admin da casa"
 // @Failure      500      {object}  ErrorResponse
 // @Router       /users/{id} [put]
 func (h *HTTPHandler) updateUser(c *gin.Context) {
@@ -421,10 +422,14 @@ func (h *HTTPHandler) updateUser(c *gin.Context) {
 		}
 	}
 
-	user, err := h.userService.UpdateUser(c.Request.Context(), id, req.Name, req.Email, req.Phone, req.Role, req.IsBlocked, req.NewPassword)
+	user, err := h.userService.UpdateUser(c.Request.Context(), caller.HouseholdID, id, req.Name, req.Email, req.Phone, req.Role, req.IsBlocked, req.NewPassword)
 	if err != nil {
 		if errors.Is(err, domain.ErrUserNotFound) || errors.Is(err, pgx.ErrNoRows) || err.Error() == "user not found" {
 			c.JSON(http.StatusNotFound, gin.H{"error": "usuário não encontrado"})
+			return
+		}
+		if errors.Is(err, domain.ErrLastAdmin) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
 		observability.ErrorsTotal.WithLabelValues("database").Inc()
@@ -445,6 +450,7 @@ func (h *HTTPHandler) updateUser(c *gin.Context) {
 // @Success      200  {object}  MessageResponse
 // @Failure      403  {object}  ErrorResponse  "Apenas administradores"
 // @Failure      404  {object}  ErrorResponse  "Usuário não encontrado"
+// @Failure      409  {object}  ErrorResponse  "Último admin da casa"
 // @Failure      500  {object}  ErrorResponse
 // @Router       /users/{id} [delete]
 func (h *HTTPHandler) deleteUser(c *gin.Context) {
@@ -455,10 +461,14 @@ func (h *HTTPHandler) deleteUser(c *gin.Context) {
 		return
 	}
 
-	result, err := h.userService.DeleteUser(c.Request.Context(), id)
+	result, err := h.userService.DeleteUser(c.Request.Context(), GetCurrentUser(c).HouseholdID, id)
 	if err != nil {
 		if errors.Is(err, domain.ErrUserNotFound) || errors.Is(err, pgx.ErrNoRows) || err.Error() == "user not found" {
 			c.JSON(http.StatusNotFound, gin.H{"error": "usuário não encontrado"})
+			return
+		}
+		if errors.Is(err, domain.ErrLastAdmin) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
 		observability.ErrorsTotal.WithLabelValues("database").Inc()
@@ -495,8 +505,12 @@ func (h *HTTPHandler) generateTelegramToken(c *gin.Context) {
 		return
 	}
 
-	token, err := h.userService.CreateTelegramLinkToken(c.Request.Context(), id)
+	token, err := h.userService.CreateTelegramLinkToken(c.Request.Context(), GetCurrentUser(c).HouseholdID, id)
 	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "usuário não encontrado"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -531,7 +545,11 @@ func (h *HTTPHandler) unlinkTelegram(c *gin.Context) {
 		return
 	}
 
-	if err := h.userService.UnlinkTelegram(c.Request.Context(), id); err != nil {
+	if err := h.userService.UnlinkTelegram(c.Request.Context(), GetCurrentUser(c).HouseholdID, id); err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "usuário não encontrado"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

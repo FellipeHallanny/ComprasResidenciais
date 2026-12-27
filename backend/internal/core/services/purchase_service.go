@@ -276,7 +276,7 @@ func (s *purchaseService) UpdateDraftMetadata(ctx context.Context, purchaseID, u
 		return nil, errors.New("id da compra é obrigatório")
 	}
 	if userID != uuid.Nil {
-		if _, err := s.userRepo.GetByID(ctx, userID); err != nil {
+		if _, err := s.userRepo.FindByID(ctx, userID); err != nil {
 			return nil, fmt.Errorf("invalid user_id: %w", err)
 		}
 	}
@@ -295,7 +295,7 @@ func (s *purchaseService) ConfirmPurchase(ctx context.Context, purchase *domain.
 		return nil, errors.New("user_id (comprador) is mandatory to confirm purchase")
 	}
 
-	_, err := s.userRepo.GetByID(ctx, purchase.UserID)
+	_, err := s.userRepo.FindByID(ctx, purchase.UserID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid user_id: %w", err)
 	}
@@ -397,7 +397,7 @@ func (s *purchaseService) UpdatePurchase(ctx context.Context, purchase *domain.P
 	if purchase.UserID == uuid.Nil {
 		purchase.UserID = existing.UserID
 	} else {
-		if _, err := s.userRepo.GetByID(ctx, purchase.UserID); err != nil {
+		if _, err := s.userRepo.FindByID(ctx, purchase.UserID); err != nil {
 			return nil, fmt.Errorf("morador inválido: %w", err)
 		}
 	}

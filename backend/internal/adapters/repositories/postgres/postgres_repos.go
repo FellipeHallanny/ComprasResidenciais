@@ -276,13 +276,24 @@ func (r *userRepo) Create(ctx context.Context, u *domain.User) error {
 	if u.PixCity == "" {
 		u.PixCity = "SAO PAULO"
 	}
-	query := `INSERT INTO household_users (id, name, email, phone, password_hash, role, is_blocked, telegram_chat_id, telegram_username, pix_key, pix_key_type, pix_city, split_weight, created_at, updated_at) 
-	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`
-	_, err := r.pool.Exec(ctx, query, u.ID, u.Name, u.Email, u.Phone, u.PasswordHash, u.Role, u.IsBlocked, u.TelegramChatID, u.TelegramUsername, u.PixKey, u.PixKeyType, u.PixCity, u.SplitWeight, u.CreatedAt, u.UpdatedAt)
+	query := `INSERT INTO household_users (id, name, email, phone, password_hash, role, is_blocked, telegram_chat_id, telegram_username, pix_key, pix_key_type, pix_city, split_weight, created_at, updated_at, household_id) 
+	          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
+	_, err := r.pool.Exec(ctx, query, u.ID, u.Name, u.Email, u.Phone, u.PasswordHash, u.Role, u.IsBlocked, u.TelegramChatID, u.TelegramUsername, u.PixKey, u.PixKeyType, u.PixCity, u.SplitWeight, u.CreatedAt, u.UpdatedAt, u.HouseholdID)
 	return err
 }
 
-func (r *userRepo) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+func (r *userRepo) GetByID(ctx context.Context, householdID, id uuid.UUID) (*domain.User, error) {
+	u, err := r.FindByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if u.HouseholdID != householdID {
+		return nil, pgx.ErrNoRows
+	}
+	return u, nil
+}
+
+func (r *userRepo) FindByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
 	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at, household_id FROM household_users WHERE id = $1`
 	return scanUserRow(r.pool.QueryRow(ctx, query, id))
 }
@@ -316,9 +327,9 @@ func (r *userRepo) LinkTelegramChatID(ctx context.Context, userID uuid.UUID, cha
 	return nil
 }
 
-func (r *userRepo) UnlinkTelegramChatID(ctx context.Context, userID uuid.UUID) error {
-	query := `UPDATE household_users SET telegram_chat_id = NULL, telegram_username = '', updated_at = $2 WHERE id = $1`
-	res, err := r.pool.Exec(ctx, query, userID, time.Now())
+func (r *userRepo) UnlinkTelegramChatID(ctx context.Context, householdID, userID uuid.UUID) error {
+	query := `UPDATE household_users SET telegram_chat_id = NULL, telegram_username = '', updated_at = $2 WHERE id = $1 AND household_id = $3`
+	res, err := r.pool.Exec(ctx, query, userID, time.Now(), householdID)
 	if err != nil {
 		return err
 	}
@@ -355,12 +366,12 @@ func (r *userRepo) ValidateTelegramLinkToken(ctx context.Context, token string) 
 	}
 
 	_, _ = r.pool.Exec(ctx, `DELETE FROM telegram_link_tokens WHERE token = $1`, token)
-	return r.GetByID(ctx, userID)
+	return r.FindByID(ctx, userID)
 }
 
-func (r *userRepo) ListAll(ctx context.Context) ([]domain.User, error) {
-	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at, household_id FROM household_users ORDER BY name ASC`
-	rows, err := r.pool.Query(ctx, query)
+func (r *userRepo) ListAll(ctx context.Context, householdID uuid.UUID) ([]domain.User, error) {
+	query := `SELECT id, name, COALESCE(email, ''), COALESCE(phone, ''), COALESCE(password_hash, ''), COALESCE(role, 'MEMBER'), is_blocked, telegram_chat_id, COALESCE(telegram_username, ''), COALESCE(pix_key, ''), COALESCE(pix_key_type, 'CPF'), COALESCE(pix_city, 'SAO PAULO'), COALESCE(split_weight, 1.00), created_at, updated_at, household_id FROM household_users WHERE household_id = $1 ORDER BY name ASC`
+	rows, err := r.pool.Query(ctx, query, householdID)
 	if err != nil {
 		return nil, err
 	}
@@ -401,8 +412,8 @@ func (r *userRepo) Update(ctx context.Context, u *domain.User) error {
 	if u.PixCity == "" {
 		u.PixCity = "SAO PAULO"
 	}
-	query := `UPDATE household_users SET name = $2, email = $3, phone = $4, password_hash = $5, role = $6, is_blocked = $7, telegram_chat_id = $8, telegram_username = $9, pix_key = $10, pix_key_type = $11, pix_city = $12, split_weight = $13, updated_at = $14 WHERE id = $1`
-	res, err := r.pool.Exec(ctx, query, u.ID, u.Name, u.Email, u.Phone, u.PasswordHash, u.Role, u.IsBlocked, u.TelegramChatID, u.TelegramUsername, u.PixKey, u.PixKeyType, u.PixCity, u.SplitWeight, time.Now())
+	query := `UPDATE household_users SET name = $2, email = $3, phone = $4, password_hash = $5, role = $6, is_blocked = $7, telegram_chat_id = $8, telegram_username = $9, pix_key = $10, pix_key_type = $11, pix_city = $12, split_weight = $13, updated_at = $14 WHERE id = $1 AND household_id = $15`
+	res, err := r.pool.Exec(ctx, query, u.ID, u.Name, u.Email, u.Phone, u.PasswordHash, u.Role, u.IsBlocked, u.TelegramChatID, u.TelegramUsername, u.PixKey, u.PixKeyType, u.PixCity, u.SplitWeight, time.Now(), u.HouseholdID)
 	if err != nil {
 		return err
 	}
@@ -412,9 +423,9 @@ func (r *userRepo) Update(ctx context.Context, u *domain.User) error {
 	return nil
 }
 
-func (r *userRepo) Delete(ctx context.Context, id uuid.UUID) error {
-	query := `DELETE FROM household_users WHERE id = $1`
-	res, err := r.pool.Exec(ctx, query, id)
+func (r *userRepo) Delete(ctx context.Context, householdID, id uuid.UUID) error {
+	query := `DELETE FROM household_users WHERE id = $1 AND household_id = $2`
+	res, err := r.pool.Exec(ctx, query, id, householdID)
 	if err != nil {
 		return err
 	}
@@ -424,9 +435,9 @@ func (r *userRepo) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (r *userRepo) Block(ctx context.Context, id uuid.UUID) error {
-	query := `UPDATE household_users SET is_blocked = TRUE, updated_at = $2 WHERE id = $1`
-	res, err := r.pool.Exec(ctx, query, id, time.Now())
+func (r *userRepo) Block(ctx context.Context, householdID, id uuid.UUID) error {
+	query := `UPDATE household_users SET is_blocked = TRUE, updated_at = $2 WHERE id = $1 AND household_id = $3`
+	res, err := r.pool.Exec(ctx, query, id, time.Now(), householdID)
 	if err != nil {
 		return err
 	}
@@ -456,10 +467,10 @@ func (r *userRepo) CountPurchasesByUserID(ctx context.Context, id uuid.UUID) (in
 	return count, nil
 }
 
-func (r *userRepo) CountAdmins(ctx context.Context) (int64, error) {
-	query := `SELECT COUNT(*) FROM household_users WHERE role = 'ADMIN' AND password_hash <> '' AND is_blocked = FALSE`
+func (r *userRepo) CountAdmins(ctx context.Context, householdID uuid.UUID) (int64, error) {
+	query := `SELECT COUNT(*) FROM household_users WHERE role = 'ADMIN' AND password_hash <> '' AND is_blocked = FALSE AND household_id = $1`
 	var count int64
-	err := r.pool.QueryRow(ctx, query).Scan(&count)
+	err := r.pool.QueryRow(ctx, query, householdID).Scan(&count)
 	if err != nil {
 		return 0, err
 	}

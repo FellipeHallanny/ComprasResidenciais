@@ -27,19 +27,21 @@ type DeleteUserResult struct {
 // UserRepository define o contrato para armazenamento de moradores/usuários
 type UserRepository interface {
 	Create(ctx context.Context, user *domain.User) error
-	GetByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
+	GetByID(ctx context.Context, householdID, id uuid.UUID) (*domain.User, error)
+	// FindByID ignora a casa: só para identificar quem está logado e para as compras, até elas terem casa.
+	FindByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
 	FindByTelegramChatID(ctx context.Context, chatID int64) (*domain.User, error)
 	LinkTelegramChatID(ctx context.Context, userID uuid.UUID, chatID int64, username string) error
 	CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID) (string, error)
 	ValidateTelegramLinkToken(ctx context.Context, token string) (*domain.User, error)
-	UnlinkTelegramChatID(ctx context.Context, userID uuid.UUID) error
-	ListAll(ctx context.Context) ([]domain.User, error)
+	UnlinkTelegramChatID(ctx context.Context, householdID, userID uuid.UUID) error
+	ListAll(ctx context.Context, householdID uuid.UUID) ([]domain.User, error)
 	Update(ctx context.Context, user *domain.User) error
-	Delete(ctx context.Context, id uuid.UUID) error
-	Block(ctx context.Context, id uuid.UUID) error
+	Delete(ctx context.Context, householdID, id uuid.UUID) error
+	Block(ctx context.Context, householdID, id uuid.UUID) error
 	Count(ctx context.Context) (int64, error)
-	CountAdmins(ctx context.Context) (int64, error)
+	CountAdmins(ctx context.Context, householdID uuid.UUID) (int64, error)
 	CountPurchasesByUserID(ctx context.Context, id uuid.UUID) (int64, error)
 }
 
@@ -178,14 +180,14 @@ type AnalyticsService interface {
 
 // UserService define os casos de uso para gerenciamento de moradores
 type UserService interface {
-	CreateUser(ctx context.Context, name, email, phone, password, role string) (*domain.User, error)
-	ListUsers(ctx context.Context) ([]domain.User, error)
-	UpdateUser(ctx context.Context, id uuid.UUID, name, email, phone, role string, isBlocked bool, newPassword string) (*domain.User, error)
-	DeleteUser(ctx context.Context, id uuid.UUID) (*DeleteUserResult, error)
+	CreateUser(ctx context.Context, householdID uuid.UUID, name, email, phone, password, role string) (*domain.User, error)
+	ListUsers(ctx context.Context, householdID uuid.UUID) ([]domain.User, error)
+	UpdateUser(ctx context.Context, householdID, id uuid.UUID, name, email, phone, role string, isBlocked bool, newPassword string) (*domain.User, error)
+	DeleteUser(ctx context.Context, householdID, id uuid.UUID) (*DeleteUserResult, error)
 	FindByTelegramChatID(ctx context.Context, chatID int64) (*domain.User, error)
 	LinkTelegramByToken(ctx context.Context, token string, chatID int64, username string) (*domain.User, error)
-	CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID) (string, error)
-	UnlinkTelegram(ctx context.Context, userID uuid.UUID) error
+	CreateTelegramLinkToken(ctx context.Context, householdID, userID uuid.UUID) (string, error)
+	UnlinkTelegram(ctx context.Context, householdID, userID uuid.UUID) error
 }
 
 // AuthService define os contratos para autenticação, setup inicial e validação de tokens
