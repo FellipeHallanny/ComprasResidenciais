@@ -213,7 +213,24 @@ func RunAutoMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 	}
-	return nil
+	// Por último: se houver duplicatas, o resto das migrações já rodou.
+	return createFiscalKeyIndex(ctx, pool)
+}
+
+// createFiscalKeyIndex impede a mesma nota duas vezes na casa. Confere antes para o erro dizer quais compras corrigir.
+func createFiscalKeyIndex(ctx context.Context, pool *pgxpool.Pool) error {
+	var duplicates string
+	if err := pool.QueryRow(ctx, `SELECT COALESCE(string_agg(d, '; '), '') FROM (
+		SELECT fiscal_key || ' (compras ' || string_agg(id::text, ', ') || ')' AS d
+		FROM purchases WHERE fiscal_key <> ''
+		GROUP BY household_id, fiscal_key HAVING COUNT(*) > 1) x`).Scan(&duplicates); err != nil {
+		return err
+	}
+	if duplicates != "" {
+		return fmt.Errorf("chaves fiscais duplicadas na mesma casa, a unicidade não foi criada; apague as repetidas e reinicie: %s", duplicates)
+	}
+	_, err := pool.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS purchases_household_fiscal_key_idx ON purchases (household_id, fiscal_key) WHERE fiscal_key <> ''`)
+	return err
 }
 
 // --- UserRepository Implementation ---

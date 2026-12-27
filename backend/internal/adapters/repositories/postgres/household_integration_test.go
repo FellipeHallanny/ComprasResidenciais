@@ -369,3 +369,73 @@ func TestIntegration_PantryIsUniquePerHouseholdAndProduct(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegration_FiscalKeyIsUniquePerHousehold(t *testing.T) {
+	pool := newEmptyDatabasePool(t)
+	ctx := context.Background()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RunAutoMigrations(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	// Volta ao banco sem a unicidade, onde a mesma nota pôde entrar duas vezes.
+	exec(`DROP INDEX IF EXISTS purchases_household_fiscal_key_idx`)
+
+	store, err := NewStoreRepository(pool).FindOrCreateByName(ctx, "Mercado", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	purchases := NewPurchaseRepository(pool)
+	create := func(key string) (uuid.UUID, error) {
+		now := time.Now()
+		p := &domain.Purchase{ID: uuid.New(), StoreID: store.ID, FiscalKey: key, PurchasedAt: now, CreatedAt: now, UpdatedAt: now,
+			Status: domain.PurchaseStatusConfirmed, Origin: domain.PurchaseOriginManual}
+		return p.ID, purchases.CreatePurchase(ctx, p)
+	}
+	const key = "23261200000000000000650010000000011000000018"
+	first, err := create(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := create(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = RunAutoMigrations(ctx, pool)
+	if err == nil {
+		t.Fatal("migração aceitou chave fiscal duplicada")
+	}
+	for _, want := range []string{key, first.String(), second.String()} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("erro não diz %q: %v", want, err)
+		}
+	}
+	if _, err := create(key); err != nil {
+		t.Fatalf("a unicidade foi criada apesar das duplicatas: %v", err)
+	}
+
+	exec(`DELETE FROM purchases WHERE id <> $1`, first)
+	for range 2 {
+		if err := RunAutoMigrations(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := create(key); err == nil {
+		t.Fatal("a mesma casa gravou a chave duas vezes")
+	}
+	otherHousehold := uuid.New()
+	exec(`INSERT INTO households (id, name) VALUES ($1, 'Outra')`, otherHousehold)
+	exec(`INSERT INTO purchases (household_id, store_id, fiscal_key) VALUES ($1, $2, $3)`, otherHousehold, store.ID, key)
+
+	for range 2 {
+		if _, err := create(""); err != nil {
+			t.Fatalf("compras sem chave conflitaram: %v", err)
+		}
+		exec(`INSERT INTO purchases (store_id, fiscal_key) VALUES ($1, NULL)`, store.ID)
+	}
+}
