@@ -210,7 +210,10 @@ func TestIntegration_OwnedDataBelongsToLegacyHousehold(t *testing.T) {
 		if err := NewCanonicalProductRepository(pool).Create(ctx, product); err != nil {
 			t.Fatal(err)
 		}
-		if err := pantry.UpsertPantryItem(ctx, &domain.PantryItem{CanonicalProductID: product.ID, IsMonitored: true, Status: "IN_STOCK", AlertThresholdDays: 3}); err != nil {
+		// O repositório grava no esquema novo, então o item antigo entra por SQL.
+		if label == "antigo" {
+			exec(`INSERT INTO pantry_items (canonical_product_id) VALUES ($1)`, product.ID)
+		} else if err := pantry.UpsertPantryItem(ctx, &domain.PantryItem{CanonicalProductID: product.ID, IsMonitored: true, Status: "IN_STOCK", AlertThresholdDays: 3}); err != nil {
 			t.Fatal(err)
 		}
 		if err := settlement.CreateTransfer(ctx, &domain.SettlementTransfer{
@@ -292,5 +295,77 @@ func TestIntegration_OwnedDataBelongsToLegacyHousehold(t *testing.T) {
 	migrate()
 	if second := snapshot(); second != first {
 		t.Fatalf("segunda execução alterou os dados:\n%s\n%s", first, second)
+	}
+}
+
+func TestIntegration_PantryIsUniquePerHouseholdAndProduct(t *testing.T) {
+	pool := newEmptyDatabasePool(t)
+	ctx := context.Background()
+	migrate := func() {
+		t.Helper()
+		if err := RunAutoMigrations(ctx, pool); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Volta à unicidade só por produto, como está num banco já existente.
+	migrate()
+	exec(`DROP INDEX IF EXISTS pantry_items_household_product_idx`)
+	exec(`ALTER TABLE pantry_items DROP CONSTRAINT IF EXISTS uq_pantry_canonical_product,
+		ADD CONSTRAINT uq_pantry_canonical_product UNIQUE (canonical_product_id)`)
+	migrate()
+	migrate()
+
+	products := NewCanonicalProductRepository(pool)
+	newProduct := func(name string) uuid.UUID {
+		t.Helper()
+		now := time.Now()
+		p := &domain.CanonicalProduct{ID: uuid.New(), Name: name, Category: "Geral", BaseUnit: "kg",
+			Embedding: makeUnitVector768(0, 1, 1, 0), CreatedAt: now, UpdatedAt: now}
+		if err := products.Create(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	otherHousehold := uuid.New()
+	exec(`INSERT INTO households (id, name) VALUES ($1, 'Outra')`, otherHousehold)
+	addToOther := func(product uuid.UUID) error {
+		_, err := pool.Exec(ctx, `INSERT INTO pantry_items (household_id, canonical_product_id) VALUES ($1, $2)`, otherHousehold, product)
+		return err
+	}
+
+	// Os três caminhos de gravação da despensa.
+	pantry := NewPantryRepository(pool)
+	saved, status, toggled := newProduct("Arroz"), newProduct("Feijão"), newProduct("Café")
+	for range 2 {
+		if err := pantry.UpsertPantryItem(ctx, &domain.PantryItem{CanonicalProductID: saved, IsMonitored: true, Status: "IN_STOCK", AlertThresholdDays: 3}); err != nil {
+			t.Fatal(err)
+		}
+		if err := pantry.UpdateStatus(ctx, status, "OUT_OF_STOCK"); err != nil {
+			t.Fatal(err)
+		}
+		if err := pantry.ToggleMonitored(ctx, toggled, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []uuid.UUID{saved, status, toggled} {
+		if err := addToOther(id); err != nil {
+			t.Fatalf("outra casa não pôde monitorar o mesmo produto: %v", err)
+		}
+		if err := addToOther(id); err == nil {
+			t.Fatal("a mesma casa duplicou o produto")
+		}
+		var total int
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM pantry_items WHERE canonical_product_id = $1`, id).Scan(&total); err != nil {
+			t.Fatal(err)
+		}
+		if total != 2 {
+			t.Fatalf("itens do produto: %d, esperado 2", total)
+		}
 	}
 }
