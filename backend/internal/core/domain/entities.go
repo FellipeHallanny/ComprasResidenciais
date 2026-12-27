@@ -9,6 +9,9 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+// LegacyHouseholdID identifica a casa legada, dona dos dados anteriores a várias casas.
+var LegacyHouseholdID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
 var (
 	ErrUserNotFound     = errors.New("user not found")
 	ErrPurchaseNotFound = errors.New("purchase not found")
@@ -43,6 +46,7 @@ type User struct {
 	IsBlocked        bool      `json:"is_blocked"` // 1 byte + 7 bytes trailing padding
 	TelegramChatID   *int64    `json:"telegram_chat_id,omitempty"`
 	TelegramUsername string    `json:"telegram_username,omitempty"`
+	HouseholdID      uuid.UUID `json:"-"` // casa do morador
 }
 
 // LoginRequest representa a requisição de login por e-mail e senha
