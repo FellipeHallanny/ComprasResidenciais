@@ -107,7 +107,7 @@ func (s *authService) SetupInitialAdmin(ctx context.Context, name, email, passwo
 		return nil, errors.New("nome, e-mail e senha (mínimo 6 caracteres) são obrigatórios")
 	}
 
-	adminCount, err := s.userRepo.CountAdmins(ctx)
+	adminCount, err := s.userRepo.CountAdmins(ctx, domain.LegacyHouseholdID)
 	if err != nil {
 		return nil, fmt.Errorf("falha ao verificar administradores existentes: %w", err)
 	}
@@ -137,6 +137,7 @@ func (s *authService) SetupInitialAdmin(ctx context.Context, name, email, passwo
 	} else {
 		user = &domain.User{
 			ID:           uuid.New(),
+			HouseholdID:  domain.LegacyHouseholdID,
 			Name:         cleanName,
 			Email:        cleanEmail,
 			PasswordHash: string(hash),
@@ -171,7 +172,7 @@ func (s *authService) InvalidateUser(id uuid.UUID) {
 }
 
 func (s *authService) GetAuthStatus(ctx context.Context) (bool, error) {
-	count, err := s.userRepo.CountAdmins(ctx)
+	count, err := s.userRepo.CountAdmins(ctx, domain.LegacyHouseholdID)
 	if err != nil {
 		return false, err
 	}
@@ -207,7 +208,7 @@ func (s *authService) ValidateToken(ctx context.Context, tokenString string) (*d
 		s.userCache.Delete(claims.UserID)
 	}
 
-	user, err := s.userRepo.GetByID(ctx, claims.UserID)
+	user, err := s.userRepo.FindByID(ctx, claims.UserID)
 	if err != nil {
 		return nil, errors.New("usuário associado ao token não encontrado")
 	}

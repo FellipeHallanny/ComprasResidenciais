@@ -44,7 +44,7 @@ func (f *fakeBotUserService) FindByTelegramChatID(ctx context.Context, chatID in
 	return f.byChat[chatID], nil
 }
 
-func (f *fakeBotUserService) ListUsers(ctx context.Context) ([]domain.User, error) {
+func (f *fakeBotUserService) ListUsers(ctx context.Context, householdID uuid.UUID) ([]domain.User, error) {
 	return f.users, nil
 }
 

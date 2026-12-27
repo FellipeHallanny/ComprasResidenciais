@@ -1792,6 +1792,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/http.ErrorResponse"
                         }
                     },
+                    "409": {
+                        "description": "Último admin da casa",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1838,6 +1844,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Usuário não encontrado",
+                        "schema": {
+                            "$ref": "#/definitions/http.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Último admin da casa",
                         "schema": {
                             "$ref": "#/definitions/http.ErrorResponse"
                         }

@@ -50,7 +50,7 @@ func TestIntegration_DiscountFlowsIntoSettlementAndItemDeletion(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 
-	user := &domain.User{ID: uuid.New(), Name: "Teste " + uuid.NewString()[:8], Email: uuid.NewString() + "@teste.local"}
+	user := &domain.User{ID: uuid.New(), HouseholdID: domain.LegacyHouseholdID, Name: "Teste " + uuid.NewString()[:8], Email: uuid.NewString() + "@teste.local"}
 	if err := NewUserRepository(pool).Create(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestIntegration_ProductMatchingAndSearchQueries(t *testing.T) {
 	users := NewUserRepository(pool)
 	stores := NewStoreRepository(pool)
 
-	user := &domain.User{ID: uuid.New(), Name: "Busca " + uuid.NewString()[:6], Email: uuid.NewString() + "@teste.local"}
+	user := &domain.User{ID: uuid.New(), HouseholdID: domain.LegacyHouseholdID, Name: "Busca " + uuid.NewString()[:6], Email: uuid.NewString() + "@teste.local"}
 	if err := users.Create(ctx, user); err != nil {
 		t.Fatal(err)
 	}

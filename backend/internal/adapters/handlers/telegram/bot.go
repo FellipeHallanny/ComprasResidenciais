@@ -786,7 +786,7 @@ func (b *BotHandler) SendPantryAlert(ctx context.Context, alert domain.PantryAle
 		return nil
 	}
 
-	users, err := b.userService.ListUsers(ctx)
+	users, err := b.userService.ListUsers(ctx, domain.LegacyHouseholdID)
 	if err != nil {
 		return fmt.Errorf("failed to list users for pantry alert: %w", err)
 	}

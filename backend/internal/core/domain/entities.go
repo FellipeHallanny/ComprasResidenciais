@@ -14,6 +14,7 @@ var LegacyHouseholdID = uuid.MustParse("00000000-0000-0000-0000-000000000001")
 
 var (
 	ErrUserNotFound     = errors.New("user not found")
+	ErrLastAdmin        = errors.New("a casa precisa de pelo menos um admin com acesso: promova outro morador antes")
 	ErrPurchaseNotFound = errors.New("purchase not found")
 	ErrStoreNotFound    = errors.New("store not found")
 	ErrProductNotFound  = errors.New("product not found")
@@ -135,14 +136,14 @@ type PurchaseItem struct {
 	CanonicalProductName string     `json:"canonical_product_name,omitempty"` // nome do produto canônico vinculado (somente leitura)
 	SkipAutoMatch        bool       `json:"skip_auto_match,omitempty"`        // true quando o usuário desvincula manualmente para criar produto próprio
 	RawDescription       string     `json:"raw_description"`                  // ex: "ARROZ TIPO 1 TJ 5KG"
-	PackageUnit        string     `json:"package_unit"`     // ex: "kg", "g", "L", "ml", "un"
-	Quantity           float64    `json:"quantity"`         // ex: 1.0 (pacote)
-	PackageSize        float64    `json:"package_size"`     // ex: 5.0 (tamanho contido no pacote)
-	TotalUnits         float64    `json:"total_units"`      // ex: 5.0 (em kg ou L)
-	TotalPrice         float64    `json:"total_price"`      // ex: 23.90
-	UnitPrice          float64    `json:"unit_price"`       // TotalPrice / Quantity (ex: 23.90/un)
-	NormalizedPrice    float64    `json:"normalized_price"` // TotalPrice / TotalUnits (ex: 4.78/kg)
-	Discount           float64    `json:"discount"`         // desconto aplicado ao item (R$)
+	PackageUnit          string     `json:"package_unit"`                     // ex: "kg", "g", "L", "ml", "un"
+	Quantity             float64    `json:"quantity"`                         // ex: 1.0 (pacote)
+	PackageSize          float64    `json:"package_size"`                     // ex: 5.0 (tamanho contido no pacote)
+	TotalUnits           float64    `json:"total_units"`                      // ex: 5.0 (em kg ou L)
+	TotalPrice           float64    `json:"total_price"`                      // ex: 23.90
+	UnitPrice            float64    `json:"unit_price"`                       // TotalPrice / Quantity (ex: 23.90/un)
+	NormalizedPrice      float64    `json:"normalized_price"`                 // TotalPrice / TotalUnits (ex: 4.78/kg)
+	Discount             float64    `json:"discount"`                         // desconto aplicado ao item (R$)
 }
 
 func (item *PurchaseItem) NormalizeUnits() error {

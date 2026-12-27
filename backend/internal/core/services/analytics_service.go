@@ -101,7 +101,7 @@ func NewUserService(userRepo ports.UserRepository) ports.UserService {
 	return &userService{userRepo: userRepo}
 }
 
-func (s *userService) CreateUser(ctx context.Context, name, email, phone, password, role string) (*domain.User, error) {
+func (s *userService) CreateUser(ctx context.Context, householdID uuid.UUID, name, email, phone, password, role string) (*domain.User, error) {
 	role = cmp.Or(role, domain.UserRoleMember)
 	var passwordHash string
 	if password != "" {
@@ -114,6 +114,7 @@ func (s *userService) CreateUser(ctx context.Context, name, email, phone, passwo
 
 	user := &domain.User{
 		ID:           uuid.New(),
+		HouseholdID:  householdID,
 		Name:         strings.TrimSpace(name),
 		Email:        strings.TrimSpace(email),
 		Phone:        strings.TrimSpace(phone),
@@ -129,17 +130,23 @@ func (s *userService) CreateUser(ctx context.Context, name, email, phone, passwo
 	return user, nil
 }
 
-func (s *userService) ListUsers(ctx context.Context) ([]domain.User, error) {
-	return s.userRepo.ListAll(ctx)
+func (s *userService) ListUsers(ctx context.Context, householdID uuid.UUID) ([]domain.User, error) {
+	return s.userRepo.ListAll(ctx, householdID)
 }
 
-func (s *userService) UpdateUser(ctx context.Context, id uuid.UUID, name, email, phone, role string, isBlocked bool, newPassword string) (*domain.User, error) {
-	user, err := s.userRepo.GetByID(ctx, id)
+func (s *userService) UpdateUser(ctx context.Context, householdID, id uuid.UUID, name, email, phone, role string, isBlocked bool, newPassword string) (*domain.User, error) {
+	user, err := s.userRepo.GetByID(ctx, householdID, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrUserNotFound
 		}
 		return nil, err
+	}
+
+	if isBlocked || (role != "" && role != domain.UserRoleAdmin) {
+		if err := s.keepOneAdmin(ctx, user); err != nil {
+			return nil, err
+		}
 	}
 
 	user.Name = strings.TrimSpace(name)
@@ -164,13 +171,16 @@ func (s *userService) UpdateUser(ctx context.Context, id uuid.UUID, name, email,
 	return user, nil
 }
 
-func (s *userService) DeleteUser(ctx context.Context, id uuid.UUID) (*ports.DeleteUserResult, error) {
+func (s *userService) DeleteUser(ctx context.Context, householdID, id uuid.UUID) (*ports.DeleteUserResult, error) {
 	// 1. Verifica se o usuário existe
-	user, err := s.userRepo.GetByID(ctx, id)
+	user, err := s.userRepo.GetByID(ctx, householdID, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrUserNotFound
 		}
+		return nil, err
+	}
+	if err := s.keepOneAdmin(ctx, user); err != nil {
 		return nil, err
 	}
 
@@ -182,7 +192,7 @@ func (s *userService) DeleteUser(ctx context.Context, id uuid.UUID) (*ports.Dele
 
 	// 3. Se possui compras vinculadas, NÃO exclui para manter integridade histórica; aplica soft-lock (is_blocked = true)
 	if count > 0 {
-		if err := s.userRepo.Block(ctx, id); err != nil {
+		if err := s.userRepo.Block(ctx, householdID, id); err != nil {
 			return nil, fmt.Errorf("failed to block user: %w", err)
 		}
 		return &ports.DeleteUserResult{
@@ -193,7 +203,7 @@ func (s *userService) DeleteUser(ctx context.Context, id uuid.UUID) (*ports.Dele
 	}
 
 	// 4. Se não possui compras, exclui fisicamente da tabela
-	if err := s.userRepo.Delete(ctx, id); err != nil {
+	if err := s.userRepo.Delete(ctx, householdID, id); err != nil {
 		return nil, fmt.Errorf("failed to delete user: %w", err)
 	}
 
@@ -202,6 +212,22 @@ func (s *userService) DeleteUser(ctx context.Context, id uuid.UUID) (*ports.Dele
 		Message: fmt.Sprintf("Morador '%s' removido com sucesso.", user.Name),
 		UserID:  id,
 	}, nil
+}
+
+// keepOneAdmin recusa tirar de user o papel ou o acesso se a casa ficaria sem admin.
+// shortcut: conta e grava sem transação; dois admins rebaixando um ao outro no mesmo instante passam.
+func (s *userService) keepOneAdmin(ctx context.Context, user *domain.User) error {
+	if user.Role != domain.UserRoleAdmin || user.PasswordHash == "" || user.IsBlocked {
+		return nil // não conta como admin com acesso
+	}
+	admins, err := s.userRepo.CountAdmins(ctx, user.HouseholdID)
+	if err != nil {
+		return fmt.Errorf("failed to count admins: %w", err)
+	}
+	if admins <= 1 {
+		return domain.ErrLastAdmin
+	}
+	return nil
 }
 
 func (s *userService) FindByTelegramChatID(ctx context.Context, chatID int64) (*domain.User, error) {
@@ -224,9 +250,12 @@ func (s *userService) LinkTelegramByToken(ctx context.Context, token string, cha
 	return user, nil
 }
 
-func (s *userService) CreateTelegramLinkToken(ctx context.Context, userID uuid.UUID) (string, error) {
-	user, err := s.userRepo.GetByID(ctx, userID)
+func (s *userService) CreateTelegramLinkToken(ctx context.Context, householdID, userID uuid.UUID) (string, error) {
+	user, err := s.userRepo.GetByID(ctx, householdID, userID)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", domain.ErrUserNotFound
+		}
 		return "", err
 	}
 	if user.IsBlocked {
@@ -235,6 +264,6 @@ func (s *userService) CreateTelegramLinkToken(ctx context.Context, userID uuid.U
 	return s.userRepo.CreateTelegramLinkToken(ctx, userID)
 }
 
-func (s *userService) UnlinkTelegram(ctx context.Context, userID uuid.UUID) error {
-	return s.userRepo.UnlinkTelegramChatID(ctx, userID)
+func (s *userService) UnlinkTelegram(ctx context.Context, householdID, userID uuid.UUID) error {
+	return s.userRepo.UnlinkTelegramChatID(ctx, householdID, userID)
 }
